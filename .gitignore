@@ -39,6 +39,12 @@ Thumbs.db
 
 # TypeScript
 *.tsbuildinfo
+next-env.d.ts
+
+# Build output
+/dist
+/logs
+/coverage
 
 # Docker
 docker-compose.override.yml
