@@ -7,6 +7,7 @@ import { verifyPassword } from './password';
 import { logAudit } from './audit';
 import { isRole, type Role } from './rbac';
 import { logger } from './logger';
+import { loginRateLimiter } from './rate-limit';
 
 export interface AuthorizedUser {
   id: string;
@@ -19,6 +20,11 @@ export async function authorizeCredentials(
   creds: { username?: string; password?: string },
   ip: string | null,
 ): Promise<AuthorizedUser | null> {
+  if (!loginRateLimiter.tryConsume(ip)) {
+    logger.warn({ ip }, 'login rate limit exceeded');
+    return null;
+  }
+
   const db = getDb();
   const username = String(creds.username ?? '').trim();
   const password = String(creds.password ?? '');
