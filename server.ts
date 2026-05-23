@@ -1,9 +1,10 @@
 import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import next from 'next';
 import { Server } from 'socket.io';
 import { getToken } from 'next-auth/jwt';
 import { loadEnv, env } from './src/lib/env';
-import { logger } from './src/lib/logger';
+import { logger, withCorrelationId } from './src/lib/logger';
 import { getDb } from './src/lib/db/client';
 import { bootstrapDefaultAdmin } from './src/lib/db/bootstrap';
 
@@ -15,7 +16,12 @@ async function main() {
   const app = next({ dev: e.NODE_ENV !== 'production' });
   await app.prepare();
   const handle = app.getRequestHandler();
-  const http = createServer((req, res) => handle(req, res));
+  const http = createServer((req, res) => {
+    const incoming = req.headers['x-correlation-id'];
+    const cid = (Array.isArray(incoming) ? incoming[0] : incoming) ?? randomUUID();
+    res.setHeader('x-correlation-id', cid);
+    withCorrelationId(cid, () => handle(req, res));
+  });
   const io = new Server(http, { path: '/api/realtime', cors: { origin: false } });
 
   io.use(async (socket, nextFn) => {
