@@ -25,11 +25,17 @@ export async function PATCH(
   const { id: targetId } = await ctx.params;
 
   let raw: unknown;
-  try { raw = await req.json(); }
-  catch { return Response.json({ error: 'invalid_json' }, { status: 400 }); }
+  try {
+    raw = await req.json();
+  } catch {
+    return Response.json({ error: 'invalid_json' }, { status: 400 });
+  }
   const parsed = PatchBody.safeParse(raw);
   if (!parsed.success) {
-    return Response.json({ error: 'invalid_input', issues: parsed.error.flatten() }, { status: 400 });
+    return Response.json(
+      { error: 'invalid_input', issues: parsed.error.flatten() },
+      { status: 400 },
+    );
   }
   const body = parsed.data;
 
@@ -50,7 +56,9 @@ export async function PATCH(
 
     const [before] = await tx
       .select({ role: users.role, isActive: users.isActive })
-      .from(users).where(eq(users.id, targetId)).limit(1);
+      .from(users)
+      .where(eq(users.id, targetId))
+      .limit(1);
     if (!before) {
       return Response.json({ error: 'not_found' }, { status: 404 });
     }
@@ -62,17 +70,28 @@ export async function PATCH(
     let action: AuditAction;
     let details: Record<string, unknown>;
     if ('role' in body) {
-      await tx.update(users).set({ role: body.role, updatedAt: new Date() }).where(eq(users.id, targetId));
+      await tx
+        .update(users)
+        .set({ role: body.role, updatedAt: new Date() })
+        .where(eq(users.id, targetId));
       action = 'user.role_change';
       details = { before: before.role, after: body.role };
     } else {
-      await tx.update(users).set({ isActive: body.isActive, updatedAt: new Date() }).where(eq(users.id, targetId));
+      await tx
+        .update(users)
+        .set({ isActive: body.isActive, updatedAt: new Date() })
+        .where(eq(users.id, targetId));
       action = 'user.deactivate';
       details = { before: before.isActive, after: body.isActive };
     }
     await logAudit({
-      db: txDb, userId: callerId, action,
-      resourceType: 'user', resourceId: targetId, details, ipAddress: ip,
+      db: txDb,
+      userId: callerId,
+      action,
+      resourceType: 'user',
+      resourceId: targetId,
+      details,
+      ipAddress: ip,
     });
     return Response.json({ ok: true });
   });

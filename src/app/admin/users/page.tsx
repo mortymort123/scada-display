@@ -11,8 +11,12 @@ export default async function AdminUsersPage() {
   if (!session?.user) return null;
   const rows = await getDb()
     .select({
-      id: users.id, username: users.username, email: users.email,
-      role: users.role, isActive: users.isActive, lastLogin: users.lastLogin,
+      id: users.id,
+      username: users.username,
+      email: users.email,
+      role: users.role,
+      isActive: users.isActive,
+      lastLogin: users.lastLogin,
     })
     .from(users)
     .orderBy(desc(users.createdAt));
@@ -39,8 +43,12 @@ export default async function AdminUsersPage() {
             <UserRow
               key={u.id}
               user={{
-                id: u.id, username: u.username, email: u.email, role: u.role,
-                isActive: u.isActive, lastLogin: u.lastLogin ? new Date(u.lastLogin).toISOString() : null,
+                id: u.id,
+                username: u.username,
+                email: u.email,
+                role: u.role,
+                isActive: u.isActive,
+                lastLogin: u.lastLogin ? new Date(u.lastLogin).toISOString() : null,
               }}
             />
           ))}

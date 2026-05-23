@@ -7,9 +7,7 @@ export default async function DisplaysPage() {
   return (
     <AppShell user={{ name: session.user.name ?? '', role: session.user.role }}>
       <h1 className="text-xl font-semibold">Displays</h1>
-      <p className="mt-2 text-gray-600">
-        No displays yet. Display CRUD ships in Phase 2.
-      </p>
+      <p className="mt-2 text-gray-600">No displays yet. Display CRUD ships in Phase 2.</p>
     </AppShell>
   );
 }

@@ -20,9 +20,11 @@ export async function wouldRemoveLastAdmin(
   if (!(target.role === 'admin' && target.isActive)) return false;
 
   const wouldRemove =
-    'role' in change ? change.role !== 'admin' :
-    'isActive' in change ? change.isActive === false :
-    false;
+    'role' in change
+      ? change.role !== 'admin'
+      : 'isActive' in change
+        ? change.isActive === false
+        : false;
   if (!wouldRemove) return false;
 
   const result = await db.execute<{ n: number }>(

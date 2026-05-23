@@ -14,9 +14,13 @@ export default function AppShell({
       <header className="flex items-center justify-between border-b bg-white px-4 py-2">
         <div className="font-semibold">SCADA Display</div>
         <nav className="flex items-center gap-4 text-sm">
-          <Link href="/displays" className="hover:underline">Displays</Link>
+          <Link href="/displays" className="hover:underline">
+            Displays
+          </Link>
           {user.role === 'admin' && (
-            <Link href="/admin/users" className="hover:underline">Admin</Link>
+            <Link href="/admin/users" className="hover:underline">
+              Admin
+            </Link>
           )}
           <span className="rounded bg-gray-100 px-2 py-0.5 text-xs uppercase">{user.role}</span>
           <span>{user.name}</span>

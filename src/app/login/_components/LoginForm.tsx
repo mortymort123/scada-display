@@ -21,7 +21,10 @@ export default function LoginForm({ next, initialError }: { next: string; initia
     setError(undefined);
     start(async () => {
       const res = await signIn('credentials', { username, password, redirect: false });
-      if (!res || res.error) { setError('Invalid credentials'); return; }
+      if (!res || res.error) {
+        setError('Invalid credentials');
+        return;
+      }
       router.push(safeNext(next));
       router.refresh();
     });
@@ -32,20 +35,31 @@ export default function LoginForm({ next, initialError }: { next: string; initia
       <label className="block text-sm">
         <span className="block mb-1">Username</span>
         <input
-          name="username" autoComplete="username" required
-          value={username} onChange={(e) => setUsername(e.target.value)}
+          name="username"
+          autoComplete="username"
+          required
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
           className="w-full rounded border px-2 py-1"
         />
       </label>
       <label className="block text-sm">
         <span className="block mb-1">Password</span>
         <input
-          type="password" name="password" autoComplete="current-password" required
-          value={password} onChange={(e) => setPassword(e.target.value)}
+          type="password"
+          name="password"
+          autoComplete="current-password"
+          required
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
           className="w-full rounded border px-2 py-1"
         />
       </label>
-      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      {error && (
+        <p role="alert" className="text-sm text-red-600">
+          {error}
+        </p>
+      )}
       <button
         type="submit"
         disabled={pending}

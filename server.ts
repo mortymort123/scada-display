@@ -38,7 +38,16 @@ async function main() {
   http.listen(e.PORT, () => logger.info({ port: e.PORT }, 'scada-display listening'));
 }
 
-process.on('unhandledRejection', (err) => { logger.error({ err }, 'unhandledRejection'); process.exit(1); });
-process.on('uncaughtException', (err) => { logger.error({ err }, 'uncaughtException'); process.exit(1); });
+process.on('unhandledRejection', (err) => {
+  logger.error({ err }, 'unhandledRejection');
+  process.exit(1);
+});
+process.on('uncaughtException', (err) => {
+  logger.error({ err }, 'uncaughtException');
+  process.exit(1);
+});
 
-main().catch((err) => { logger.error({ err: err.message, stack: err.stack }, 'startup failed'); process.exit(1); });
+main().catch((err) => {
+  logger.error({ err: err.message, stack: err.stack }, 'startup failed');
+  process.exit(1);
+});

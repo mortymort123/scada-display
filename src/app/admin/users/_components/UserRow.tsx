@@ -5,8 +5,17 @@ import { Button } from '@/components/ui/Button';
 
 type Role = 'admin' | 'designer' | 'viewer';
 
-export default function UserRow({ user }: {
-  user: { id: string; username: string; email: string; role: Role; isActive: boolean; lastLogin: string | null };
+export default function UserRow({
+  user,
+}: {
+  user: {
+    id: string;
+    username: string;
+    email: string;
+    role: Role;
+    isActive: boolean;
+    lastLogin: string | null;
+  };
 }) {
   const router = useRouter();
   const [role, setRole] = useState<Role>(user.role);
@@ -14,31 +23,60 @@ export default function UserRow({ user }: {
   const [error, setError] = useState<string | undefined>();
 
   async function changeRole(next: Role) {
-    setPending(true); setError(undefined);
+    setPending(true);
+    setError(undefined);
     try {
       const res = await fetch(`/api/users/${user.id}`, {
-        method: 'PATCH', headers: { 'content-type': 'application/json' },
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ role: next }),
       });
-      if (res.status === 409) { setError('Cannot remove the last admin'); setRole(user.role); return; }
-      if (res.status === 400) { setError('Cannot change your own role'); setRole(user.role); return; }
-      if (!res.ok) { setError('Server error'); setRole(user.role); return; }
+      if (res.status === 409) {
+        setError('Cannot remove the last admin');
+        setRole(user.role);
+        return;
+      }
+      if (res.status === 400) {
+        setError('Cannot change your own role');
+        setRole(user.role);
+        return;
+      }
+      if (!res.ok) {
+        setError('Server error');
+        setRole(user.role);
+        return;
+      }
       router.refresh();
-    } finally { setPending(false); }
+    } finally {
+      setPending(false);
+    }
   }
 
   async function toggleActive() {
-    setPending(true); setError(undefined);
+    setPending(true);
+    setError(undefined);
     try {
       const res = await fetch(`/api/users/${user.id}`, {
-        method: 'PATCH', headers: { 'content-type': 'application/json' },
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ isActive: !user.isActive }),
       });
-      if (res.status === 409) { setError('Cannot remove the last admin'); return; }
-      if (res.status === 400) { setError('Cannot deactivate yourself'); return; }
-      if (!res.ok) { setError('Server error'); return; }
+      if (res.status === 409) {
+        setError('Cannot remove the last admin');
+        return;
+      }
+      if (res.status === 400) {
+        setError('Cannot deactivate yourself');
+        return;
+      }
+      if (!res.ok) {
+        setError('Server error');
+        return;
+      }
       router.refresh();
-    } finally { setPending(false); }
+    } finally {
+      setPending(false);
+    }
   }
 
   return (
@@ -48,7 +86,11 @@ export default function UserRow({ user }: {
       <td className="px-2 py-1">
         <select
           value={role}
-          onChange={(e) => { const v = e.target.value as Role; setRole(v); changeRole(v); }}
+          onChange={(e) => {
+            const v = e.target.value as Role;
+            setRole(v);
+            changeRole(v);
+          }}
           disabled={pending}
           className="rounded border px-1 py-0.5 text-sm"
         >
@@ -60,10 +102,18 @@ export default function UserRow({ user }: {
       <td className="px-2 py-1">{user.isActive ? 'active' : 'inactive'}</td>
       <td className="px-2 py-1 text-xs text-gray-500">{user.lastLogin ?? '—'}</td>
       <td className="px-2 py-1 text-right">
-        <Button variant={user.isActive ? 'danger' : 'primary'} onClick={toggleActive} disabled={pending}>
+        <Button
+          variant={user.isActive ? 'danger' : 'primary'}
+          onClick={toggleActive}
+          disabled={pending}
+        >
           {user.isActive ? 'Deactivate' : 'Reactivate'}
         </Button>
-        {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
+        {error && (
+          <p role="alert" className="text-xs text-red-600">
+            {error}
+          </p>
+        )}
       </td>
     </tr>
   );

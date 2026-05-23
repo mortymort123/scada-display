@@ -3,6 +3,18 @@ import ts from 'typescript-eslint';
 
 export default [
   { ignores: ['.next/**', 'dist/**', 'node_modules/**', 'drizzle/**'] },
+  {
+    files: ['**/*.cjs'],
+    languageOptions: {
+      globals: {
+        module: 'writable',
+        require: 'readonly',
+        __dirname: 'readonly',
+        __filename: 'readonly',
+        process: 'readonly',
+      },
+    },
+  },
   js.configs.recommended,
   ...ts.configs.recommended,
   {

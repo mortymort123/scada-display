@@ -117,25 +117,31 @@ function patchReq(id: string, body: unknown) {
 async function seedExtraAdmin(username: string) {
   const { pool } = await startTestDb();
   const hash = await hashPassword('pw1234567');
-  return (await pool.query<{ id: string }>(
-    `INSERT INTO scada_app.users (username, email, password_hash, role)
+  return (
+    await pool.query<{ id: string }>(
+      `INSERT INTO scada_app.users (username, email, password_hash, role)
      VALUES ($1, $1 || '@x', $2, 'admin') RETURNING id`,
-    [username, hash],
-  )).rows[0].id;
+      [username, hash],
+    )
+  ).rows[0].id;
 }
 
 async function seedDesigner(username = 'alice') {
   const { pool } = await startTestDb();
   const hash = await hashPassword('pw1234567');
-  return (await pool.query<{ id: string }>(
-    `INSERT INTO scada_app.users (username, email, password_hash, role)
+  return (
+    await pool.query<{ id: string }>(
+      `INSERT INTO scada_app.users (username, email, password_hash, role)
      VALUES ($1, $1 || '@x', $2, 'designer') RETURNING id`,
-    [username, hash],
-  )).rows[0].id;
+      [username, hash],
+    )
+  ).rows[0].id;
 }
 
 describe('PATCH /api/users/:id', () => {
-  beforeEach(async () => { await startTestDb(); });
+  beforeEach(async () => {
+    await startTestDb();
+  });
 
   it('changes role and writes audit', async () => {
     const adminId = await seedAdmin();
@@ -143,10 +149,9 @@ describe('PATCH /api/users/:id', () => {
     (auth as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
       user: { id: adminId, role: 'admin' },
     });
-    const res = await PATCH(
-      patchReq(targetId, { role: 'admin' }),
-      { params: Promise.resolve({ id: targetId }) },
-    );
+    const res = await PATCH(patchReq(targetId, { role: 'admin' }), {
+      params: Promise.resolve({ id: targetId }),
+    });
     expect(res.status).toBe(200);
     const { pool } = await startTestDb();
     const { rows } = await pool.query(`SELECT role FROM scada_app.users WHERE id=$1`, [targetId]);
@@ -163,13 +168,14 @@ describe('PATCH /api/users/:id', () => {
     (auth as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
       user: { id: adminId, role: 'admin' },
     });
-    const res = await PATCH(
-      patchReq(targetId, { isActive: false }),
-      { params: Promise.resolve({ id: targetId }) },
-    );
+    const res = await PATCH(patchReq(targetId, { isActive: false }), {
+      params: Promise.resolve({ id: targetId }),
+    });
     expect(res.status).toBe(200);
     const { pool } = await startTestDb();
-    const { rows } = await pool.query(`SELECT is_active FROM scada_app.users WHERE id=$1`, [targetId]);
+    const { rows } = await pool.query(`SELECT is_active FROM scada_app.users WHERE id=$1`, [
+      targetId,
+    ]);
     expect(rows[0].is_active).toBe(false);
   });
 
@@ -178,10 +184,9 @@ describe('PATCH /api/users/:id', () => {
     (auth as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
       user: { id: adminId, role: 'admin' },
     });
-    const res = await PATCH(
-      patchReq(adminId, { isActive: false }),
-      { params: Promise.resolve({ id: adminId }) },
-    );
+    const res = await PATCH(patchReq(adminId, { isActive: false }), {
+      params: Promise.resolve({ id: adminId }),
+    });
     expect(res.status).toBe(400);
   });
 
@@ -190,10 +195,9 @@ describe('PATCH /api/users/:id', () => {
     (auth as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
       user: { id: adminId, role: 'admin' },
     });
-    const res = await PATCH(
-      patchReq(adminId, { role: 'designer' }),
-      { params: Promise.resolve({ id: adminId }) },
-    );
+    const res = await PATCH(patchReq(adminId, { role: 'designer' }), {
+      params: Promise.resolve({ id: adminId }),
+    });
     expect(res.status).toBe(400);
   });
 
@@ -207,10 +211,9 @@ describe('PATCH /api/users/:id', () => {
     (auth as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
       user: { id: callerId, role: 'admin' },
     });
-    const res = await PATCH(
-      patchReq(targetId, { role: 'designer' }),
-      { params: Promise.resolve({ id: targetId }) },
-    );
+    const res = await PATCH(patchReq(targetId, { role: 'designer' }), {
+      params: Promise.resolve({ id: targetId }),
+    });
     expect(res.status).toBe(409);
   });
 
@@ -222,10 +225,9 @@ describe('PATCH /api/users/:id', () => {
     (auth as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
       user: { id: callerId, role: 'admin' },
     });
-    const res = await PATCH(
-      patchReq(targetId, { isActive: false }),
-      { params: Promise.resolve({ id: targetId }) },
-    );
+    const res = await PATCH(patchReq(targetId, { isActive: false }), {
+      params: Promise.resolve({ id: targetId }),
+    });
     expect(res.status).toBe(409);
   });
 
@@ -235,16 +237,17 @@ describe('PATCH /api/users/:id', () => {
       user: { id: callerId, role: 'admin' },
     });
     const fake = '00000000-0000-0000-0000-000000000000';
-    const res = await PATCH(
-      patchReq(fake, { role: 'designer' }),
-      { params: Promise.resolve({ id: fake }) },
-    );
+    const res = await PATCH(patchReq(fake, { role: 'designer' }), {
+      params: Promise.resolve({ id: fake }),
+    });
     expect(res.status).toBe(404);
   });
 });
 
 describe('wouldRemoveLastAdmin (pure helper)', () => {
-  beforeEach(async () => { await startTestDb(); });
+  beforeEach(async () => {
+    await startTestDb();
+  });
 
   it('returns true when target is the only active admin and change demotes them', async () => {
     const { db } = await startTestDb();
