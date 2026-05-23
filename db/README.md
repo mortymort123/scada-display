@@ -24,6 +24,21 @@ After the script completes:
 3. Set `ADMIN_PASSWORD` in `.env` (>= 12 chars) for first boot.
 4. Start the app: `pnpm dev` (development) or `pm2 start ecosystem.config.cjs` (production).
 
+## Deploy (Phase 1)
+
+After `init.sql` has been run once and `.env` is populated:
+
+    git pull
+    pnpm install --frozen-lockfile
+    pnpm build
+    pnpm migrate
+    pm2 startOrReload ecosystem.config.cjs
+    pm2 logs scada-display --lines 50
+
+Health check:
+
+    curl -fsS http://localhost:3000/api/health | jq .
+
 ## What this does _not_ create
 
 - The `scada_reader` read-only role used by the process-data queries arrives in Phase 5.
