@@ -1,15 +1,14 @@
-import type { Metadata } from 'next';
 import './globals.css';
+import { SessionProvider } from 'next-auth/react';
 
-export const metadata: Metadata = {
-  title: 'SCADA Display Builder',
-  description: 'Real-time industrial data visualization',
-};
+export const metadata = { title: 'SCADA Display' };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body className="antialiased text-gray-900">
+        <SessionProvider>{children}</SessionProvider>
+      </body>
     </html>
   );
 }
