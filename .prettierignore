@@ -4,3 +4,7 @@ node_modules
 pnpm-lock.yaml
 drizzle/*.sql
 logs
+
+# Human-authored design and onboarding docs — exempt from Prettier opinions.
+CLAUDE.md
+docs/**/*.md
