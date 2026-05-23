@@ -1532,17 +1532,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   session: { strategy: 'jwt', maxAge: 8 * 60 * 60 },
   pages: { signIn: '/login' },
   trustHost: true,
-  cookies: {
-    sessionToken: {
-      name: process.env.NODE_ENV === 'production' ? '__Secure-next-auth.session-token' : 'next-auth.session-token',
-      options: {
-        httpOnly: true,
-        sameSite: 'lax',
-        path: '/',
-        secure: process.env.NODE_ENV === 'production',
-      },
-    },
-  },
+  // No explicit cookies block — use NextAuth v5 defaults (authjs.session-token in dev,
+  // __Secure-authjs.session-token in prod). The socket-auth test in Task 22 relies on
+  // these defaults, so do not add a custom sessionToken name override.
   providers: [
     Credentials({
       credentials: { username: {}, password: {} },

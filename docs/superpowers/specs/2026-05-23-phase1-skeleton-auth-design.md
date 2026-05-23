@@ -35,7 +35,7 @@ A running Next.js application with login, role enforcement, and an admin who can
 - Diagram upload, displays, layers, tags, bindings, navigation hierarchy, publish workflow, per-display ACL (`display_access`, `user_groups`).
 - Audit-log viewer UI and the generic mutation-wrapping middleware (Phase 11).
 - Full DD17 hardening: rate limiting on all APIs, account lockout, session rotation, fail2ban (Phase 11/12).
-- Password reset / change-my-password flows (Phase 11 — `TODO` note left in `routes.ts`).
+- Password reset / change-my-password flows (Phase 11 — `TODO` note left in `src/app/api/users/[id]/route.ts`).
 - Email verification, account self-registration.
 - Read-only `scada_reader` role and process-data DB connection (Phase 5).
 - Caddy / Nginx reverse proxy, Dockerfile, docker-compose (Phase 12).
@@ -111,7 +111,7 @@ scada-display/
 - `lib/rbac.ts` is pure (no I/O). Imported by `middleware.ts` and admin API routes.
 - `lib/auth.ts` depends on `db`, `password`, `audit`. Imported by `middleware.ts` and the NextAuth route handler.
 - API routes depend only on `lib/*` — no cross-route imports.
-- `server.ts` depends on Next.js + Socket.io + `next-auth/jwt`; it does **not** import from `src/lib`. Its only collaboration with the app is reading the session cookie.
+- `server.ts` depends on Next.js + Socket.io + `next-auth/jwt`. In Phase 1 it also imports from `src/lib` (`env`, `logger`, `db/client`, `db/bootstrap`) for startup validation, structured logging, and the admin bootstrap. Its collaboration with the running Next.js app is limited to reading the session cookie via `getToken`.
 
 ## Database
 
@@ -141,32 +141,34 @@ The future `scada_reader` role (Phase 5) is **not** created here.
 Three tables plus one ENUM, in the `scada_app` schema:
 
 ```ts
-export const userRole = pgEnum('user_role', ['admin', 'designer', 'viewer']);
+export const scadaApp = pgSchema('scada_app');
 
-export const users = pgTable('users', {
+export const userRole = scadaApp.enum('user_role', ['admin', 'designer', 'viewer']);
+
+export const users = scadaApp.table('users', {
   id: uuid('id').primaryKey().defaultRandom(),
   username: varchar('username', { length: 100 }).unique().notNull(),
   email: varchar('email', { length: 255 }).unique().notNull(),
   passwordHash: text('password_hash').notNull(),
   displayName: varchar('display_name', { length: 255 }),
   role: userRole('role').notNull().default('viewer'),
-  isActive: boolean('is_active').default(true).notNull(),
-  isKiosk: boolean('is_kiosk').default(false).notNull(),
+  isActive: boolean('is_active').notNull().default(true),
+  isKiosk: boolean('is_kiosk').notNull().default(false),
   preferences: jsonb('preferences').notNull().default({}),
   lastLogin: timestamp('last_login', { withTimezone: true }),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-export const sessions = pgTable('sessions', {
+export const sessions = scadaApp.table('sessions', {
   id: uuid('id').primaryKey().defaultRandom(),
   userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
   token: text('token').unique().notNull(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-export const auditLog = pgTable('audit_log', {
+export const auditLog = scadaApp.table('audit_log', {
   id: bigserial('id', { mode: 'number' }).primaryKey(),
   userId: uuid('user_id').references(() => users.id),
   action: varchar('action', { length: 50 }).notNull(),
@@ -174,7 +176,7 @@ export const auditLog = pgTable('audit_log', {
   resourceId: uuid('resource_id'),
   details: jsonb('details').default({}),
   ipAddress: inet('ip_address'),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({
   byUser: index('idx_audit_log_user').on(t.userId),
   byResource: index('idx_audit_log_resource').on(t.resourceType, t.resourceId),
@@ -188,9 +190,9 @@ The `sessions` table is created per the roadmap but **unused in Phase 1** — it
 Runs once on server start, after migrations are confirmed applied. Uses a Postgres advisory lock to serialise concurrent boots:
 
 ```ts
-const BOOTSTRAP_LOCK_KEY = 0x5CADA01n; // arbitrary; documented in source
+const BOOTSTRAP_LOCK_KEY = 97123_5050n; // arbitrary; documented in source
 
-export async function bootstrapDefaultAdmin() {
+export async function bootstrapDefaultAdmin(db: NodePgDatabase<typeof schema>) {
   await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(${BOOTSTRAP_LOCK_KEY})`);
     const [{ count }] = await tx.select({ count: sql<number>`count(*)::int` }).from(users);
@@ -230,11 +232,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       const user = await findActiveUser(creds.username);
       const ok = user && await bcrypt.compare(creds.password, user.passwordHash);
       if (!ok) {
-        await logAudit(null, 'login.failure', 'user', null, { username: creds.username }, ip);
+        await logAudit({ db, userId: null, action: 'login.failure', resourceType: 'user', resourceId: null, details: { username: creds.username }, ipAddress: ip });
         return null;
       }
       await touchLastLogin(user.id);
-      await logAudit(user.id, 'login.success', 'user', user.id, {}, ip);
+      await logAudit({ db, userId: user.id, action: 'login.success', resourceType: 'user', resourceId: user.id, details: {}, ipAddress: ip });
       return {
         id: user.id,
         name: user.displayName ?? user.username,
@@ -317,31 +319,47 @@ Minimal but production-shaped so Phase 3 doesn't have to redo it:
 
 ```ts
 import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import next from 'next';
 import { Server } from 'socket.io';
 import { getToken } from 'next-auth/jwt';
+import { loadEnv, env } from './src/lib/env';
+import { logger, withCorrelationId } from './src/lib/logger';
+import { getDb } from './src/lib/db/client';
+import { bootstrapDefaultAdmin } from './src/lib/db/bootstrap';
 
-const app = next({ dev: process.env.NODE_ENV !== 'production' });
-await app.prepare();
-const http = createServer(app.getRequestHandler());
-const io = new Server(http, { path: '/api/realtime', cors: { origin: false } });
-
-io.use(async (socket, nextFn) => {
-  const token = await getToken({
-    req: { headers: { cookie: socket.handshake.headers.cookie } } as any,
-    secret: process.env.NEXTAUTH_SECRET!,
+async function main() {
+  loadEnv();
+  const e = env();
+  await bootstrapDefaultAdmin(getDb());
+  const app = next({ dev: e.NODE_ENV !== 'production' });
+  await app.prepare();
+  const handle = app.getRequestHandler();
+  const http = createServer((req, res) => {
+    const incoming = req.headers['x-correlation-id'];
+    const cid = (Array.isArray(incoming) ? incoming[0] : incoming) ?? randomUUID();
+    res.setHeader('x-correlation-id', cid);
+    withCorrelationId(cid, () => handle(req, res));
   });
-  if (!token?.uid) return nextFn(new Error('unauthorized'));
-  (socket.data as any).userId = token.uid;
-  (socket.data as any).role = token.role;
-  nextFn();
-});
-
-io.on('connection', (socket) => {
-  socket.on('disconnect', () => {});
-});
-
-http.listen(Number(process.env.PORT ?? 3000));
+  const io = new Server(http, { path: '/api/realtime', cors: { origin: false } });
+  io.use(async (socket, nextFn) => {
+    const cookieHeader = socket.handshake.headers.cookie ?? '';
+    const token = await getToken({
+      req: { headers: { cookie: cookieHeader } } as unknown as Request,
+      secret: e.NEXTAUTH_SECRET,
+    });
+    if (!token?.uid) return nextFn(new Error('unauthorized'));
+    (socket.data as { userId?: string; role?: string }).userId = token.uid as string;
+    (socket.data as { userId?: string; role?: string }).role = token.role as string;
+    nextFn();
+  });
+  io.on('connection', (socket) => {
+    logger.debug({ sid: socket.id }, 'socket connected');
+    socket.on('disconnect', () => logger.debug({ sid: socket.id }, 'socket disconnected'));
+  });
+  http.listen(e.PORT, () => logger.info({ port: e.PORT }, 'scada-display listening'));
+}
+main().catch((err) => { logger.error({ err }, 'startup failed'); process.exit(1); });
 ```
 
 Phase 1 ships **no client-side socket hook** — there's nothing to subscribe to. The integration test below proves the handshake works.
@@ -511,4 +529,4 @@ A reviewer can verify Phase 1 is "done" by:
 - Phase 11/12 will add account lockout, session rotation, full rate limiting, and Helmet's stricter directives.
 - Phase 12 will add a Dockerfile if containerised deployment is wanted alongside PM2.
 - Phase 13 will start using the `sessions` table for kiosk service-account tokens.
-- Password reset / change-my-password is currently a `TODO` in `/api/users/[id]/route.ts` and ships in Phase 11.
+- Password reset / change-my-password is a `TODO` comment in `src/app/api/users/[id]/route.ts` and ships in Phase 11.
