@@ -102,3 +102,106 @@ describe('POST /api/displays', () => {
     expect(res.status).toBe(400);
   });
 });
+
+import { GET as getById, PUT, DELETE } from '@/app/api/displays/[id]/route';
+
+async function seedDisplay(userId: string, name = 'Test Display', slug = 'test-display') {
+  const { pool } = await startTestDb();
+  const { rows: [d] } = await pool.query<{ id: string }>(
+    `INSERT INTO scada_app.displays (name, slug, created_by, updated_by)
+     VALUES ($1, $2, $3, $3) RETURNING id`,
+    [name, slug, userId],
+  );
+  return d.id;
+}
+
+function ctx(id: string) {
+  return { params: Promise.resolve({ id }) };
+}
+
+describe('GET /api/displays/[id]', () => {
+  beforeEach(() => startTestDb());
+
+  it('returns display by slug with empty layers array', async () => {
+    const userId = await seedUser();
+    await seedDisplay(userId, 'Pump Room', 'pump-room');
+    const res = await getById(new Request('http://localhost') as any, ctx('pump-room'));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.slug).toBe('pump-room');
+    expect(body.layers).toEqual([]);
+  });
+
+  it('returns display by UUID', async () => {
+    const userId = await seedUser();
+    const displayId = await seedDisplay(userId, 'Boiler', 'boiler');
+    const res = await getById(new Request('http://localhost') as any, ctx(displayId));
+    expect(res.status).toBe(200);
+    expect((await res.json()).id).toBe(displayId);
+  });
+
+  it('returns 404 for unknown slug', async () => {
+    await seedUser();
+    const res = await getById(new Request('http://localhost') as any, ctx('no-such-slug'));
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('PUT /api/displays/[id]', () => {
+  beforeEach(() => startTestDb());
+
+  it('updates display name and slug', async () => {
+    const userId = await seedUser();
+    const displayId = await seedDisplay(userId);
+    const req = new Request('http://localhost', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Renamed', slug: 'renamed' }),
+    });
+    const res = await PUT(req as any, ctx(displayId));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.name).toBe('Renamed');
+    expect(body.slug).toBe('renamed');
+  });
+
+  it('returns 403 for viewer', async () => {
+    await seedUser('viewer');
+    const req = new Request('http://localhost', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'X' }),
+    });
+    const res = await PUT(req as any, ctx('any-id'));
+    expect(res.status).toBe(403);
+  });
+});
+
+describe('DELETE /api/displays/[id]', () => {
+  beforeEach(() => startTestDb());
+
+  it('deletes display and returns 204', async () => {
+    const userId = await seedUser('admin');
+    const displayId = await seedDisplay(userId);
+    const res = await DELETE(new Request('http://localhost') as any, ctx(displayId));
+    expect(res.status).toBe(204);
+    const { pool } = await startTestDb();
+    const { rows } = await pool.query('SELECT id FROM scada_app.displays WHERE id=$1', [displayId]);
+    expect(rows).toHaveLength(0);
+  });
+
+  it('returns 403 for designer (admin-only endpoint)', async () => {
+    await seedUser('designer');
+    const res = await DELETE(new Request('http://localhost') as any, ctx('any-id'));
+    expect(res.status).toBe(403);
+  });
+
+  it('returns 404 for unknown id', async () => {
+    await seedUser('admin');
+    const res = await DELETE(
+      new Request('http://localhost') as any,
+      ctx('00000000-0000-0000-0000-000000000000'),
+    );
+    expect(res.status).toBe(404);
+  });
+});
