@@ -66,7 +66,7 @@ describe('POST /api/upload/diagram', () => {
     const res = await uploadPost(req as any);
     // sharp will fail on fake bytes — just check we get past format detection
     // In unit tests we care about the format detection path, not dimensions
-    expect([201, 201]).toContain(res.status); // may be 201 with null dimensions
+    expect(res.status).toBe(201);
   });
 
   it('rejects files with unknown format', async () => {
