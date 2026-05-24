@@ -2,7 +2,7 @@ import { JSDOM } from 'jsdom';
 import DOMPurify from 'dompurify';
 
 // Pattern for external URLs we want to block in href/xlink:href attributes.
-const EXTERNAL_URL_RE = /^https?:\/\//i;
+const EXTERNAL_URL_RE = /^(https?:)?\/\//i;
 
 function createPurify() {
   const { window } = new JSDOM('');
