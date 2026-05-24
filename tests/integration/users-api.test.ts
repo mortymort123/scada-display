@@ -58,7 +58,7 @@ describe('POST /api/users', () => {
   it('creates a user and writes audit', async () => {
     await seedAdmin();
     const res = await POST(
-      adminReq({ username: 'alice', email: 'alice@x', password: 'pw1234567', role: 'designer' }),
+      adminReq({ username: 'alice', email: 'alice@example.com', password: 'pw1234567', role: 'designer' }),
     );
     expect(res.status).toBe(201);
     const { pool } = await startTestDb();
@@ -99,9 +99,9 @@ describe('POST /api/users', () => {
 
   it('returns 409 on duplicate username', async () => {
     await seedAdmin();
-    const body = { username: 'alice', email: 'alice@x', password: 'pw1234567', role: 'viewer' };
+    const body = { username: 'alice', email: 'alice@example.com', password: 'pw1234567', role: 'viewer' };
     await POST(adminReq(body));
-    const res = await POST(adminReq({ ...body, email: 'alice2@x' }));
+    const res = await POST(adminReq({ ...body, email: 'alice2@example.com' }));
     expect(res.status).toBe(409);
   });
 });
@@ -120,8 +120,8 @@ async function seedExtraAdmin(username: string) {
   return (
     await pool.query<{ id: string }>(
       `INSERT INTO scada_app.users (username, email, password_hash, role)
-     VALUES ($1, $1 || '@x', $2, 'admin') RETURNING id`,
-      [username, hash],
+     VALUES ($1, $2, $3, 'admin') RETURNING id`,
+      [username, `${username}@x`, hash],
     )
   ).rows[0].id;
 }
@@ -132,8 +132,8 @@ async function seedDesigner(username = 'alice') {
   return (
     await pool.query<{ id: string }>(
       `INSERT INTO scada_app.users (username, email, password_hash, role)
-     VALUES ($1, $1 || '@x', $2, 'designer') RETURNING id`,
-      [username, hash],
+     VALUES ($1, $2, $3, 'designer') RETURNING id`,
+      [username, `${username}@x`, hash],
     )
   ).rows[0].id;
 }

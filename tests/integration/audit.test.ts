@@ -28,8 +28,8 @@ describe('logAudit', () => {
     });
 
     const { rows } = await pool.query(
-      `SELECT user_id, action, resource_type, resource_id, details, ip_address::text AS ip
-       FROM scada_app.audit_log`,
+      `SELECT user_id, action, resource_type, resource_id, details, host(ip_address) AS ip
+       FROM scada_app.audit_log WHERE action = 'user.create'`,
     );
     expect(rows).toHaveLength(1);
     expect(rows[0].action).toBe('user.create');

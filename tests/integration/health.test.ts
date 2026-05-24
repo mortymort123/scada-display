@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { startTestDb } from '../helpers/db';
+import { startTestDb, TEST_DB_URL } from '../helpers/db';
 import { GET } from '@/app/api/health/route';
 import { closeDb } from '@/lib/db/client';
 
@@ -8,8 +8,8 @@ describe('GET /api/health', () => {
     // Always restore a working pool pointing at the test container so other test
     // files don't inherit a poisoned DATABASE_URL.
     await closeDb();
-    const ctx = await startTestDb();
-    process.env.DATABASE_URL = ctx.container.getConnectionUri();
+    await startTestDb();
+    process.env.DATABASE_URL = TEST_DB_URL;
   });
 
   it('returns 200 with db ok when reachable', async () => {

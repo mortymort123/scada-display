@@ -37,6 +37,7 @@ describe('loadEnv', () => {
     process.env.NEXTAUTH_SECRET = 'a'.repeat(48);
     process.env.NEXTAUTH_URL = 'http://localhost:3000';
     process.env.PORT = '4000';
+    delete process.env.LOG_LEVEL; // ensure default is tested, not the test-suite override
     const env = loadEnv();
     expect(env.PORT).toBe(4000);
     expect(env.LOG_LEVEL).toBe('info');

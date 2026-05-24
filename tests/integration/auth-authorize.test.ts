@@ -1,6 +1,13 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { startTestDb, stopTestDb } from '../helpers/db';
 import { hashPassword } from '@/lib/password';
+
+// Prevent next-auth from importing next/server (not available outside Next.js runtime)
+vi.mock('next-auth', () => ({
+  default: vi.fn(() => ({ handlers: {}, auth: vi.fn(), signIn: vi.fn(), signOut: vi.fn() })),
+}));
+vi.mock('next-auth/providers/credentials', () => ({ default: vi.fn() }));
+
 import { authorizeCredentials } from '@/lib/auth';
 
 const ORIG = { ...process.env };

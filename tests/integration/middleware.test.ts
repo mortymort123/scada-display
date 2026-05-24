@@ -2,11 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 import middleware from '@/middleware';
 
-// Mock auth() to control the session per test
-vi.mock('@/lib/auth', () => ({
+// Mock the thin auth wrapper so next-auth is never loaded in the test process
+vi.mock('@/lib/middleware-auth', () => ({
   auth: vi.fn(),
 }));
-import { auth } from '@/lib/auth';
+import { auth } from '@/lib/middleware-auth';
 
 function req(path: string) {
   return new NextRequest(new URL(`http://localhost:3000${path}`));
