@@ -9,6 +9,8 @@ import {
   bigserial,
   inet,
   index,
+  integer,
+  real,
 } from 'drizzle-orm/pg-core';
 
 export const scadaApp = pgSchema('scada_app');
@@ -62,3 +64,47 @@ export const auditLog = scadaApp.table(
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
 export type AuditLog = typeof auditLog.$inferSelect;
+
+export const displays = scadaApp.table('displays', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: varchar('name', { length: 255 }).notNull(),
+  slug: varchar('slug', { length: 255 }).unique().notNull(),
+  description: text('description'),
+  diagramUrl: text('diagram_url'),
+  diagramWidth: integer('diagram_width'),
+  diagramHeight: integer('diagram_height'),
+  canvasConfig: jsonb('canvas_config').notNull().default({}),
+  parentId: uuid('parent_id'),
+  displayGroup: varchar('display_group', { length: 255 }),
+  sortOrder: integer('sort_order').notNull().default(0),
+  navLinks: jsonb('nav_links').notNull().default([]),
+  status: varchar('status', { length: 20 }).notNull().default('draft'),
+  publishedSnapshot: jsonb('published_snapshot'),
+  publishedAt: timestamp('published_at', { withTimezone: true }),
+  publishedBy: uuid('published_by').references(() => users.id),
+  createdBy: uuid('created_by').references(() => users.id),
+  updatedBy: uuid('updated_by').references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const displayLayers = scadaApp.table('display_layers', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  displayId: uuid('display_id')
+    .references(() => displays.id, { onDelete: 'cascade' })
+    .notNull(),
+  name: varchar('name', { length: 255 }).notNull(),
+  diagramUrl: text('diagram_url').notNull(),
+  diagramFormat: varchar('diagram_format', { length: 20 }).notNull().default('svg'),
+  layerOrder: integer('layer_order').notNull().default(0),
+  isBase: boolean('is_base').notNull().default(false),
+  visibleDefault: boolean('visible_default').notNull().default(true),
+  opacity: real('opacity').notNull().default(1.0),
+  colorTint: varchar('color_tint', { length: 7 }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type Display = typeof displays.$inferSelect;
+export type NewDisplay = typeof displays.$inferInsert;
+export type DisplayLayer = typeof displayLayers.$inferSelect;
+export type NewDisplayLayer = typeof displayLayers.$inferInsert;
