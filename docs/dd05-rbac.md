@@ -44,6 +44,8 @@ Three roles, each a strict superset of the one below it:
 
 NextAuth.js is the standard auth library for Next.js. Using the Credentials provider (username + password against the `users` table) keeps it self-contained — no external identity provider needed, though you can add LDAP/SSO later.
 
+The custom login form (`/login`) must set `method="post"` on the `<form>` element. Next.js server-renders the page before React hydrates; if a user submits the form in that window, the browser falls back to a native form submission. Without `method="post"`, that falls back to GET and appends credentials to the URL.
+
 ```ts
 // lib/auth.ts — NextAuth configuration
 import NextAuth from 'next-auth';

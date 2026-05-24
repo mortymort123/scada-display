@@ -31,7 +31,7 @@ export default function LoginForm({ next, initialError }: { next: string; initia
   }
 
   return (
-    <form onSubmit={onSubmit} className="space-y-3">
+    <form onSubmit={onSubmit} method="post" className="space-y-3">
       <label className="block text-sm">
         <span className="block mb-1">Username</span>
         <input

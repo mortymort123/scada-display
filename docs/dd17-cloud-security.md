@@ -15,6 +15,7 @@ Deployed on internet-facing VPS — every endpoint is attackable.
 - Session rotation: new token every hour
 - CSRF: NextAuth.js double-submit cookies
 - JWT contains only userId + role (no PII)
+- Login form uses `method="post"` — prevents credentials appearing in the URL if the form is submitted before React hydration completes (Next.js SSR pre-hydration window)
 
 **Database security:**
 - `scada_reader`: SELECT-only, `statement_timeout = 5s`
