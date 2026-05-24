@@ -13,7 +13,6 @@
 - Admin bootstrap: create default admin from `ADMIN_PASSWORD` env var on first startup
 - Admin panel: user management page (list, create, edit role, deactivate users)
 - `/api/health` endpoint (DB connectivity check)
-- Docker compose file with Next.js + PostgreSQL services
 - **Deliverable:** Team can log in, admin can create viewer/designer accounts, roles are enforced on all routes.
 
 ---

@@ -219,8 +219,8 @@ CREATE TABLE scada_app.users (
     password_hash   TEXT NOT NULL,              -- bcrypt hash; unused for kiosk accounts
     display_name    VARCHAR(255),
     role            scada_app.user_role NOT NULL DEFAULT 'viewer',
-    is_active       BOOLEAN DEFAULT true,
-    is_kiosk        BOOLEAN DEFAULT false,      -- Kiosk service accounts: long-lived tokens,
+    is_active       BOOLEAN NOT NULL DEFAULT true,
+    is_kiosk        BOOLEAN NOT NULL DEFAULT false, -- Kiosk service accounts: long-lived tokens,
                                                 -- no interactive login, password field unused
     preferences     JSONB NOT NULL DEFAULT '{}'::jsonb,
                     -- Per-user settings stored as JSON: {"theme": "controlRoom" | "office"}
@@ -228,8 +228,8 @@ CREATE TABLE scada_app.users (
                     --        defaults to 'controlRoom'. Extensible for future per-user settings
                     --        (display bookmarks, default layer visibility, etc.)
     last_login      TIMESTAMPTZ,
-    created_at      TIMESTAMPTZ DEFAULT now(),
-    updated_at      TIMESTAMPTZ DEFAULT now()
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 -- Session tokens for auth (if using DB-backed sessions instead of JWT)
@@ -238,7 +238,7 @@ CREATE TABLE scada_app.sessions (
     user_id         UUID REFERENCES scada_app.users(id) ON DELETE CASCADE,
     token           TEXT UNIQUE NOT NULL,
     expires_at      TIMESTAMPTZ NOT NULL,       -- Kiosk tokens: set far future (e.g., 365 days)
-    created_at      TIMESTAMPTZ DEFAULT now()
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 -- Audit trail: who changed what, when
@@ -255,7 +255,7 @@ CREATE TABLE scada_app.audit_log (
     resource_id     UUID,
     details         JSONB DEFAULT '{}',         -- Before/after snapshot of changed fields
     ip_address      INET,
-    created_at      TIMESTAMPTZ DEFAULT now()
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 -- Per-display access control (DD15)

@@ -13,9 +13,8 @@ Authentication
 User Management (admin only)
   GET    /api/users                    List all users
   POST   /api/users                   Create a user (set role: admin|designer|viewer)
-  PUT    /api/users/:id               Update user (role, active status, display name)
-  PUT    /api/users/:id/password       Reset user password
-  DELETE /api/users/:id               Deactivate user (soft delete — sets is_active=false)
+  PATCH  /api/users/:id               Update role ({ role }) or deactivate ({ isActive: false })
+  POST   /api/users/:id/reset-password Reset user password (Phase 11)
 
 Displays
   GET    /api/displays                 List all displays .................. viewer+
