@@ -46,7 +46,7 @@ export async function GET(): Promise<Response> {
 export async function POST(req: Request): Promise<Response> {
   const session = await auth();
   if (!session?.user) return Response.json({ error: 'unauthenticated' }, { status: 401 });
-  if (!hasRole(session.user.role as any, 'designer')) {
+  if (!hasRole(session.user.role, 'designer')) {
     return Response.json({ error: 'forbidden' }, { status: 403 });
   }
 
