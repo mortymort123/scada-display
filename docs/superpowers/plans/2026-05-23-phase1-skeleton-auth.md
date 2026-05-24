@@ -4,9 +4,9 @@
 
 **Goal:** Stand up the Next.js application shell with NextAuth credentials login, role-enforced middleware, admin user management, a Socket.io scaffold, and operational endpoints — exactly as specified in `docs/superpowers/specs/2026-05-23-phase1-skeleton-auth-design.md`.
 
-**Architecture:** Next.js 15 App Router (TypeScript, Tailwind, `src/` layout) wrapped by a custom `server.ts` that attaches Socket.io. Drizzle ORM against `scada_app` schema in PostgreSQL, bootstrap admin via Postgres advisory lock, JWT-session auth via NextAuth v5 with a single Credentials provider. PM2 runs the compiled server in production; migrations are an explicit `pnpm migrate` step. Tests use Vitest with Testcontainers spinning up a real Postgres.
+**Architecture:** Next.js 15 App Router (TypeScript, Tailwind, `src/` layout) wrapped by a custom `server.ts` that attaches Socket.io. Drizzle ORM against `scada_app` schema in PostgreSQL, bootstrap admin via Postgres advisory lock, JWT-session auth via NextAuth v5 with a three-file auth split (`auth.config.ts` Edge-safe + `auth.ts` Node.js full + `middleware-auth.ts` thin re-export). PM2 runs the compiled server in production; migrations are an explicit `pnpm migrate` step. Tests use Vitest with a pre-existing local Postgres (`TEST_DATABASE_URL`), migrations applied once via `global-setup.ts`, tables truncated between tests.
 
-**Tech Stack:** Node.js 20+, pnpm, TypeScript 5, Next.js 15 (App Router), Tailwind CSS 3, Drizzle ORM + drizzle-kit, `node-postgres` (`pg`), NextAuth v5 (`next-auth@beta`), `bcryptjs`, Socket.io, `pino`, Vitest, `@testcontainers/postgresql`, ESLint + Prettier + Husky + lint-staged, PM2.
+**Tech Stack:** Node.js 20+, pnpm, TypeScript 5, Next.js 15 (App Router), Tailwind CSS 3, Drizzle ORM + drizzle-kit, `node-postgres` (`pg`), NextAuth v5 (`next-auth@beta`), `bcryptjs`, Socket.io, `pino`, Vitest, ESLint + Prettier + Husky + lint-staged, PM2.
 
 **Domain context:** This is Phase 1 of a 13-phase SCADA Display Builder. Future phases add diagrams, tags, real-time data, audit-log UI, etc. — none of that exists yet. The goal of Phase 1 is *only* the shell that future phases plug into. Resist the temptation to scaffold anything beyond what the spec lists.
 
@@ -54,7 +54,9 @@ scada-display/
 │   │   ├── audit.ts                                                      Task 10
 │   │   ├── rate-limit.ts                                                 Task 14
 │   │   ├── admin-guards.ts                                               Task 18
-│   │   ├── auth.ts                                                       Task 12
+│   │   ├── auth.config.ts                                                Task 12 (Edge-safe)
+│   │   ├── auth.ts                                                       Task 12 (Node.js full)
+│   │   ├── middleware-auth.ts                                            Task 15 (Edge re-export)
 │   │   └── db/
 │   │       ├── client.ts                                                 Task 5
 │   │       ├── schema.ts                                                 Task 4
@@ -68,6 +70,7 @@ scada-display/
 │   ├── types/next-auth.d.ts                                              Task 12
 │   └── middleware.ts                                                     Task 15
 └── tests/
+    ├── global-setup.ts                                                   Task 2 (migrations, runs once)
     ├── setup.ts                                                          Task 2
     ├── helpers/db.ts                                                     Task 2
     ├── helpers/server.ts                                                 Task 22
@@ -109,7 +112,7 @@ Expected: Node ≥ 20.x, pnpm ≥ 9.x. If pnpm missing: `corepack enable && core
   "engines": { "node": ">=20" },
   "packageManager": "pnpm@9.12.0",
   "scripts": {
-    "dev": "tsx server.ts",
+    "dev": "tsx --env-file=.env server.ts",
     "build": "next build && tsc -p tsconfig.server.json",
     "start": "node dist/server.js",
     "migrate": "drizzle-kit migrate",
@@ -136,7 +139,6 @@ Expected: Node ≥ 20.x, pnpm ≥ 9.x. If pnpm missing: `corepack enable && core
     "zod": "3.23.8"
   },
   "devDependencies": {
-    "@testcontainers/postgresql": "10.13.2",
     "@types/bcryptjs": "2.4.6",
     "@types/cookie": "0.6.0",
     "@types/node": "22.9.0",
@@ -154,7 +156,6 @@ Expected: Node ≥ 20.x, pnpm ≥ 9.x. If pnpm missing: `corepack enable && core
     "prettier": "3.3.3",
     "socket.io-client": "4.8.1",
     "tailwindcss": "3.4.14",
-    "testcontainers": "10.13.2",
     "tsx": "4.19.2",
     "typescript": "5.6.3",
     "vitest": "2.1.5",
@@ -339,12 +340,12 @@ git commit -m "Initialize Next.js 15 project with TS, Tailwind, ESLint, Prettier
 
 ---
 
-## Task 2: Set up Vitest + Testcontainers infrastructure
+## Task 2: Set up Vitest infrastructure
 
-**Context:** Tests in this project hit a real Postgres via Testcontainers. This task sets up the runner, a per-worker container, and a helper for opening a transactional connection that rolls back after each test.
+**Context:** Tests hit a pre-existing local Postgres via `TEST_DATABASE_URL` (default: `postgres://scada_app_user:scada_local_dev@localhost:5432/scada_test`). Drizzle migrations run once in the Vitest main process (before forks) via `global-setup.ts` — this prevents concurrent-migration races on PostgreSQL ENUM types which have no `CREATE TYPE IF NOT EXISTS` guard. All forks share the same DB; tables are truncated between tests.
 
 **Files:**
-- Create: `vitest.config.ts`, `tests/setup.ts`, `tests/helpers/db.ts`
+- Create: `vitest.config.ts`, `tests/global-setup.ts`, `tests/setup.ts`, `tests/helpers/db.ts`
 
 - [ ] **Step 1: Create `vitest.config.ts`**
 
@@ -356,11 +357,12 @@ export default defineConfig({
   test: {
     globals: false,
     environment: 'node',
+    globalSetup: ['./tests/global-setup.ts'],
     setupFiles: ['./tests/setup.ts'],
     testTimeout: 30_000,
     hookTimeout: 60_000,
     pool: 'forks',
-    poolOptions: { forks: { singleFork: false } },
+    poolOptions: { forks: { singleFork: true } },
     coverage: { provider: 'v8', reporter: ['text', 'html'], include: ['src/**'] },
   },
   resolve: {
@@ -369,51 +371,55 @@ export default defineConfig({
 });
 ```
 
-- [ ] **Step 2: Create `tests/helpers/db.ts`** — the container + pool helper
+- [ ] **Step 2: Create `tests/global-setup.ts`** — runs once in main process, applies migrations
 
 ```ts
-import { PostgreSqlContainer, StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { drizzle, NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool } from 'pg';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import path from 'node:path';
+
+export const TEST_DB_URL =
+  process.env.TEST_DATABASE_URL ??
+  'postgres://scada_app_user:scada_local_dev@localhost:5432/scada_test';
+
+const migrationsFolder = path.resolve(process.cwd(), 'drizzle');
+
+export async function setup() {
+  const pool = new Pool({ connectionString: TEST_DB_URL });
+  await pool.query('CREATE SCHEMA IF NOT EXISTS scada_app');
+  const db = drizzle(pool);
+  await migrate(db, { migrationsFolder });
+  await pool.end();
+}
+```
+
+- [ ] **Step 3: Create `tests/helpers/db.ts`** — pool helper connecting to local Postgres
+
+```ts
+import { drizzle, NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { Pool } from 'pg';
 import * as schema from '@/lib/db/schema';
 
-let container: StartedPostgreSqlContainer | null = null;
+export const TEST_DB_URL =
+  process.env.TEST_DATABASE_URL ??
+  'postgres://scada_app_user:scada_local_dev@localhost:5432/scada_test';
+
 let pool: Pool | null = null;
 let db: NodePgDatabase<typeof schema> | null = null;
 
 export async function startTestDb() {
-  if (container) return { container, pool: pool!, db: db! };
-  container = await new PostgreSqlContainer('postgres:16-alpine')
-    .withDatabase('scada_test')
-    .withUsername('test_user')
-    .withPassword('test_pass')
-    .start();
-
-  const uri = container.getConnectionUri();
-  // Expose the container URL to production code via env, so getDb() in route
-  // handlers connects to the same Postgres.
-  process.env.DATABASE_URL = uri;
-
-  pool = new Pool({ connectionString: uri });
-  // Pre-create the scada_app schema and pgcrypto (init.sql equivalent)
-  await pool.query(`CREATE SCHEMA IF NOT EXISTS scada_app`);
-  await pool.query(`CREATE EXTENSION IF NOT EXISTS pgcrypto`);
-  await pool.query(`SET search_path TO scada_app, public`);
-
+  if (pool) return { pool, db: db! };
+  process.env.DATABASE_URL = TEST_DB_URL;
+  pool = new Pool({ connectionString: TEST_DB_URL });
   db = drizzle(pool, { schema });
-  await migrate(db, { migrationsFolder: path.resolve(__dirname, '../../drizzle') });
-  return { container, pool, db };
+  return { pool, db };
 }
 
 export async function stopTestDb() {
-  // Reset the production cached pool so other test files don't reuse a closed handle.
   const mod = await import('@/lib/db/client');
   await mod.closeDb();
-  if (pool) await pool.end();
-  if (container) await container.stop();
-  pool = null; container = null; db = null;
+  if (pool) { await pool.end(); pool = null; db = null; }
   delete process.env.DATABASE_URL;
 }
 
@@ -427,7 +433,7 @@ export async function truncateAll(pool: Pool) {
 }
 ```
 
-- [ ] **Step 3: Create `tests/setup.ts`** — sets test env + boots the container once per worker
+- [ ] **Step 4: Create `tests/setup.ts`** — sets test env vars + truncates between tests
 
 ```ts
 import { afterAll, beforeAll, afterEach } from 'vitest';
@@ -435,20 +441,25 @@ import { startTestDb, stopTestDb, truncateAll } from './helpers/db';
 
 // These MUST be set before any production module loads — `lib/logger.ts` calls
 // `env()` at module-load time which validates them.
+process.env.DATABASE_URL =
+  process.env.DATABASE_URL ??
+  'postgres://scada_app_user:scada_local_dev@localhost:5432/scada_test';
 process.env.NEXTAUTH_SECRET = process.env.NEXTAUTH_SECRET ?? 'a'.repeat(48);
 process.env.NEXTAUTH_URL = process.env.NEXTAUTH_URL ?? 'http://localhost:3000';
 process.env.LOG_LEVEL = process.env.LOG_LEVEL ?? 'error';
 
-let pool: Awaited<ReturnType<typeof startTestDb>>['pool'];
-
 beforeAll(async () => {
-  const ctx = await startTestDb();
-  pool = ctx.pool;
-  // startTestDb() sets process.env.DATABASE_URL so production getDb() works.
+  const { pool } = await startTestDb();
+  await truncateAll(pool);
 });
 
 afterEach(async () => {
-  if (pool) await truncateAll(pool);
+  try {
+    const { pool } = await startTestDb();
+    await truncateAll(pool);
+  } catch {
+    // pool was stopped locally; next beforeAll will restart it
+  }
 });
 
 afterAll(async () => {
@@ -456,7 +467,7 @@ afterAll(async () => {
 });
 ```
 
-- [ ] **Step 4: Add a smoke test to confirm the harness works**
+- [ ] **Step 5: Add a smoke test to confirm the harness works**
 
 `tests/integration/migrations.test.ts` — placeholder; we will flesh it out in Task 5 once the schema and migration exist. For now create:
 
@@ -470,18 +481,11 @@ describe('test harness', () => {
 });
 ```
 
-- [ ] **Step 5: Run vitest (expect it to fail until migrations exist — fix that in Task 5)**
-
-Run: `pnpm test`
-Expected: Vitest starts but the setup file fails because `@/lib/db/schema` and the `drizzle/` folder don't exist yet. This is OK — we will create them in Task 4 and re-run.
-
-For Task 2's commit we only commit the config files. The integration test placeholder remains; it will be replaced in Task 5.
-
 - [ ] **Step 6: Commit**
 
 ```bash
-git add vitest.config.ts tests/setup.ts tests/helpers/db.ts tests/integration/migrations.test.ts
-git commit -m "Add Vitest + Testcontainers infrastructure"
+git add vitest.config.ts tests/global-setup.ts tests/setup.ts tests/helpers/db.ts tests/integration/migrations.test.ts
+git commit -m "Add Vitest infrastructure (local Postgres, global-setup migrations)"
 ```
 
 ---
@@ -683,7 +687,7 @@ git commit -m "Add Drizzle schema and initial migration"
 
 ## Task 5: Implement Drizzle client and a migration smoke test
 
-**Context:** Everything that touches the DB goes through one shared Drizzle client built on a `pg.Pool`. The smoke test exercises Testcontainers + the freshly-generated migration end-to-end.
+**Context:** Everything that touches the DB goes through one shared Drizzle client built on a `pg.Pool`. The smoke test exercises the local Postgres + the freshly-generated migration end-to-end.
 
 **Files:**
 - Create: `src/lib/db/client.ts`
@@ -1129,7 +1133,7 @@ describe('logAudit', () => {
     });
 
     const { rows } = await pool.query(
-      `SELECT user_id, action, resource_type, resource_id, details, ip_address::text AS ip
+      `SELECT user_id, action, resource_type, resource_id, details, host(ip_address) AS ip
        FROM scada_app.audit_log`,
     );
     expect(rows).toHaveLength(1);
@@ -1355,10 +1359,16 @@ git commit -m "Add bootstrap default admin with advisory-lock idempotency"
 
 ## Task 12: Implement `lib/auth.ts` (NextAuth Credentials authorize)
 
-**Context:** NextAuth v5 with a Credentials provider, JWT session, and role on the token. The Credentials `authorize()` is the only piece we test directly (NextAuth internals are out of scope).
+**Context:** NextAuth v5 with a Credentials provider, JWT session, and role on the token. The implementation uses a **three-file split** required by Next.js Edge runtime constraints:
+
+- `src/lib/auth.config.ts` — Edge-safe config: JWT/session callbacks, base NextAuth options. **No `pg` import.** Used by both `middleware-auth.ts` and `auth.ts`.
+- `src/lib/auth.ts` — Full config: spreads `authConfig`, adds the Credentials provider (imports `pg` indirectly). Exports `{ handlers, auth, signIn, signOut }` and `authorizeCredentials`.
+- `src/lib/middleware-auth.ts` — Thin re-export created in Task 15: `export const { auth } = NextAuth(authConfig)`. Used exclusively by `src/middleware.ts`.
+
+The Credentials `authorize()` is the only piece we test directly (NextAuth internals are out of scope).
 
 **Files:**
-- Create: `src/lib/auth.ts`, `src/types/next-auth.d.ts`, `tests/integration/auth-authorize.test.ts`
+- Create: `src/lib/auth.config.ts`, `src/lib/auth.ts`, `src/types/next-auth.d.ts`, `tests/integration/auth-authorize.test.ts`
 
 - [ ] **Step 1: Augment NextAuth session/JWT types**
 
@@ -1382,9 +1392,17 @@ declare module 'next-auth/jwt' {
 - [ ] **Step 2: Write the failing tests**
 
 ```ts
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { startTestDb } from '../helpers/db';
 import { hashPassword } from '@/lib/password';
+
+// next-auth and its Credentials provider must be mocked before importing auth.ts,
+// because auth.ts calls NextAuth() at module load time (which would attempt DB access).
+vi.mock('next-auth', () => ({
+  default: vi.fn(() => ({ handlers: {}, auth: vi.fn(), signIn: vi.fn(), signOut: vi.fn() })),
+}));
+vi.mock('next-auth/providers/credentials', () => ({ default: vi.fn() }));
+
 import { authorizeCredentials } from '@/lib/auth';
 
 const ORIG = { ...process.env };
@@ -1460,7 +1478,44 @@ describe('authorizeCredentials', () => {
 Run: `pnpm test tests/integration/auth-authorize.test.ts`
 Expected: FAIL.
 
-- [ ] **Step 4: Implement `src/lib/auth.ts`**
+- [ ] **Step 4a: Implement `src/lib/auth.config.ts`** (Edge-safe — no Node.js-only imports)
+
+```ts
+import type { NextAuthConfig } from 'next-auth';
+import type { Role } from './rbac';
+
+export interface AuthorizedUser {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+}
+
+export const authConfig: NextAuthConfig = {
+  session: { strategy: 'jwt', maxAge: 8 * 60 * 60 },
+  pages: { signIn: '/login' },
+  trustHost: true,
+  providers: [],
+  callbacks: {
+    async jwt({ token, user }) {
+      if (user) {
+        token.uid = (user as AuthorizedUser).id;
+        token.role = (user as AuthorizedUser).role;
+      }
+      return token;
+    },
+    async session({ session, token }) {
+      if (token.uid && token.role) {
+        session.user.id = token.uid as string;
+        session.user.role = token.role as Role;
+      }
+      return session;
+    },
+  },
+};
+```
+
+- [ ] **Step 4b: Implement `src/lib/auth.ts`** (Node.js — spreads authConfig, adds Credentials provider)
 
 ```ts
 import NextAuth from 'next-auth';
@@ -1470,15 +1525,11 @@ import { getDb } from './db/client';
 import { users } from './db/schema';
 import { verifyPassword } from './password';
 import { logAudit } from './audit';
-import { isRole, type Role } from './rbac';
+import { isRole } from './rbac';
 import { logger } from './logger';
+import { authConfig, type AuthorizedUser } from './auth.config';
 
-export interface AuthorizedUser {
-  id: string;
-  name: string;
-  email: string;
-  role: Role;
-}
+export type { AuthorizedUser };
 
 export async function authorizeCredentials(
   creds: { username?: string; password?: string },
@@ -1529,12 +1580,7 @@ export async function authorizeCredentials(
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
-  session: { strategy: 'jwt', maxAge: 8 * 60 * 60 },
-  pages: { signIn: '/login' },
-  trustHost: true,
-  // No explicit cookies block — use NextAuth v5 defaults (authjs.session-token in dev,
-  // __Secure-authjs.session-token in prod). The socket-auth test in Task 22 relies on
-  // these defaults, so do not add a custom sessionToken name override.
+  ...authConfig,
   providers: [
     Credentials({
       credentials: { username: {}, password: {} },
@@ -1544,22 +1590,6 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       },
     }),
   ],
-  callbacks: {
-    async jwt({ token, user }) {
-      if (user) {
-        token.uid = (user as AuthorizedUser).id;
-        token.role = (user as AuthorizedUser).role;
-      }
-      return token;
-    },
-    async session({ session, token }) {
-      if (token.uid && token.role) {
-        session.user.id = token.uid;
-        session.user.role = token.role;
-      }
-      return session;
-    },
-  },
 });
 ```
 
@@ -1571,7 +1601,7 @@ Expected: PASS (5/5).
 - [ ] **Step 6: Commit**
 
 ```bash
-git add src/lib/auth.ts src/types/next-auth.d.ts tests/integration/auth-authorize.test.ts
+git add src/lib/auth.config.ts src/lib/auth.ts src/types/next-auth.d.ts tests/integration/auth-authorize.test.ts
 git commit -m "Add NextAuth Credentials provider with authorize() tests"
 ```
 
@@ -1734,21 +1764,33 @@ git commit -m "Add login rate limiter (10 / 15 min / IP)"
 **Context:** Single middleware enforces three rules: unauthenticated → `/login`, `/admin/*` and `/api/users/*` admin-only, `*/edit` paths designer+ only.
 
 **Files:**
-- Create: `src/middleware.ts`, `tests/integration/middleware.test.ts`
+- Create: `src/lib/middleware-auth.ts`, `src/middleware.ts`, `tests/integration/middleware.test.ts`
 
-- [ ] **Step 1: Write the failing tests**
+- [ ] **Step 1a: Create `src/lib/middleware-auth.ts`**
+
+This thin re-export uses only the Edge-safe `authConfig` so Next.js middleware can import it without pulling in `pg`:
+
+```ts
+import NextAuth from 'next-auth';
+import { authConfig } from './auth.config';
+export const { auth } = NextAuth(authConfig);
+```
+
+- [ ] **Step 1b: Write the failing tests**
 
 `tests/integration/middleware.test.ts`:
 ```ts
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 import middleware from '@/middleware';
 
-// Mock auth() to control the session per test
-vi.mock('@/lib/auth', () => ({
+// Mock the Edge-safe auth re-export, not the full auth.ts
+vi.mock('@/lib/middleware-auth', () => ({
   auth: vi.fn(),
 }));
-import { auth } from '@/lib/auth';
+import { auth } from '@/lib/middleware-auth';
+
+beforeEach(() => { vi.clearAllMocks(); });
 
 function req(path: string) {
   return new NextRequest(new URL(`http://localhost:3000${path}`));
@@ -1829,7 +1871,7 @@ Expected: FAIL.
 
 ```ts
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { auth } from '@/lib/middleware-auth';
 import { hasRole, isRole } from '@/lib/rbac';
 
 const PUBLIC_PREFIXES = ['/login', '/api/auth', '/api/health', '/_next', '/favicon'];
@@ -1891,7 +1933,7 @@ Expected: PASS (9/9).
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/middleware.ts tests/integration/middleware.test.ts
+git add src/lib/middleware-auth.ts src/middleware.ts tests/integration/middleware.test.ts
 git commit -m "Add NextAuth-aware middleware for route protection"
 ```
 
@@ -1908,17 +1950,17 @@ git commit -m "Add NextAuth-aware middleware for route protection"
 
 ```ts
 import { describe, it, expect, afterEach } from 'vitest';
-import { startTestDb } from '../helpers/db';
+import { startTestDb, TEST_DB_URL } from '../helpers/db';
 import { GET } from '@/app/api/health/route';
 import { closeDb } from '@/lib/db/client';
 
 describe('GET /api/health', () => {
   afterEach(async () => {
-    // Always restore a working pool pointing at the test container so other test
+    // Always restore a working pool pointing at the test DB so other test
     // files don't inherit a poisoned DATABASE_URL.
     await closeDb();
-    const ctx = await startTestDb();
-    process.env.DATABASE_URL = ctx.container.getConnectionUri();
+    await startTestDb();
+    process.env.DATABASE_URL = TEST_DB_URL;
   });
 
   it('returns 200 with db ok when reachable', async () => {
@@ -3381,10 +3423,10 @@ If nothing changed, skip the commit; Phase 1 is done.
 ## Self-review notes (kept here for the implementer)
 
 - Every task ends in a commit; no task leaves the tree red.
-- Tests are integration-heavy (Testcontainers) because the spec calls out: don't mock DB calls.
+- Tests are integration-heavy (real local Postgres) because the spec calls out: don't mock DB calls.
 - `tasks 6–10` build pure modules that everything else depends on. Implement them in order.
 - `tasks 12–15` chain on each other: auth → handlers → rate limit → middleware. Don't reorder.
 - The `wouldRemoveLastAdmin` helper lives in `src/lib/admin-guards.ts`, separate from `route.ts`. This is required because Next.js App Router route files may only export HTTP method handlers (and a small set of special names like `dynamic`, `runtime`) — non-handler exports trigger a Next.js error. The separation also gives the safety rule a directly testable seam without a multi-caller HTTP race.
 - The `cookies.sessionToken.name` override in Task 12 may conflict with the NextAuth v5 default `authjs.session-token` used by the socket test in Task 22. Pick one and align both. The simplest fix is to delete the explicit `cookies` block from `auth.ts` and let v5 defaults apply; that is what the Task 22 test expects.
 - The Helmet equivalent is implemented as `headers()` in `next.config.ts` (Task 1). No separate `helmet` npm dependency.
-- If `pnpm install` is slow because of Testcontainers' base images, expect the first `pnpm test` to pull `postgres:16-alpine` once.
+- Tests require a running Postgres at `TEST_DATABASE_URL` (default: `postgres://scada_app_user:scada_local_dev@localhost:5432/scada_test`). Run `db/init.sql` and `pnpm migrate` once before running the suite.

@@ -87,7 +87,9 @@ scada-display/
 │   │           ├── route.ts                    GET list, POST create
 │   │           └── [id]/route.ts               PATCH role | isActive
 │   ├── lib/
-│   │   ├── auth.ts                             NextAuth config
+│   │   ├── auth.config.ts                      Edge-safe NextAuth config (JWT/session callbacks, no pg)
+│   │   ├── auth.ts                             Full NextAuth config (Credentials provider, Node.js-only)
+│   │   ├── middleware-auth.ts                  Thin re-export of NextAuth(authConfig).auth for Edge middleware
 │   │   ├── db/
 │   │   │   ├── client.ts                       Drizzle client + pg Pool
 │   │   │   ├── schema.ts                       users, sessions, audit_log
@@ -101,17 +103,24 @@ scada-display/
 │   │   └── ui/                                 Button, Input, Card
 │   └── middleware.ts                           NextAuth-wrapped route guard
 └── tests/
-    ├── setup.ts                                Testcontainers Postgres bootstrap
-    ├── unit/{password,rbac}.test.ts
-    └── integration/{bootstrap,auth,users-api,health,socket-auth}.test.ts
+    ├── global-setup.ts                         Runs migrations once in main process before test forks
+    ├── setup.ts                                Per-fork env setup + TRUNCATE between tests
+    ├── helpers/db.ts                           Local Postgres pool helper (TEST_DATABASE_URL)
+    ├── helpers/server.ts                       Socket.io test server factory
+    ├── unit/{password,rbac,env,rate-limit}.test.ts
+    └── integration/{audit,auth-authorize,bootstrap,health,middleware,migrations,socket-auth,users-api}.test.ts
 ```
 
 **Dependency directions (one-way):**
 - `lib/db/client.ts` is a leaf — depends on nothing in this app.
 - `lib/rbac.ts` is pure (no I/O). Imported by `middleware.ts` and admin API routes.
-- `lib/auth.ts` depends on `db`, `password`, `audit`. Imported by `middleware.ts` and the NextAuth route handler.
+- `lib/auth.config.ts` is Edge-safe: no `pg` import, no DB calls. Contains JWT/session callbacks and base NextAuth config. Imported by `middleware-auth.ts` and `auth.ts`.
+- `lib/middleware-auth.ts` re-exports `{ auth }` from `NextAuth(authConfig)` using only the Edge-safe config. Imported exclusively by `src/middleware.ts` (which runs on the Edge runtime).
+- `lib/auth.ts` imports `authConfig` from `auth.config.ts` and adds the Credentials provider (requires `pg`, bcrypt). Depends on `db`, `password`, `audit`. Imported by the NextAuth route handler and `authorizeCredentials` callers.
 - API routes depend only on `lib/*` — no cross-route imports.
 - `server.ts` depends on Next.js + Socket.io + `next-auth/jwt`. In Phase 1 it also imports from `src/lib` (`env`, `logger`, `db/client`, `db/bootstrap`) for startup validation, structured logging, and the admin bootstrap. Its collaboration with the running Next.js app is limited to reading the session cookie via `getToken`.
+
+> **Why the three-file split?** Next.js middleware runs on the Edge runtime, which cannot import Node.js-only modules (like `pg`). A single `auth.ts` that imports `pg` would crash at middleware startup. Splitting Edge-safe config into `auth.config.ts` and exposing it through the thin `middleware-auth.ts` re-export keeps the Edge runtime happy while `auth.ts` retains full Node.js access.
 
 ## Database
 
@@ -202,7 +211,7 @@ export async function bootstrapDefaultAdmin(db: NodePgDatabase<typeof schema>) {
     if (!password || password.length < 12) {
       throw new Error('ADMIN_PASSWORD must be set (>=12 chars) on first boot');
     }
-    const hash = await bcrypt.hash(password, 12);
+    const hash = await hashPassword(password);
     await tx.insert(users).values({
       username: 'admin',
       email: 'admin@local',
@@ -432,7 +441,7 @@ module.exports = {
 ```json
 {
   "scripts": {
-    "dev": "tsx server.ts",
+    "dev": "tsx --env-file=.env server.ts",
     "build": "next build && tsc -p tsconfig.server.json",
     "start": "node dist/server.js",
     "migrate": "drizzle-kit migrate",
@@ -492,8 +501,8 @@ pm2 startOrReload ecosystem.config.cjs
 ### What gets tested
 - `lib/password.ts` — hash & compare round-trip (unit, no DB).
 - `lib/rbac.ts` — `hasRole` matrix (unit, pure).
-- `lib/auth.ts` — `authorize()` against Testcontainers Postgres: valid user, wrong password, inactive user, unknown user. Asserts `login.success` / `login.failure` audit rows.
-- `lib/db/bootstrap.ts` — runs against fresh container: missing `ADMIN_PASSWORD` throws; idempotent on re-run; race-safe (two concurrent calls produce one admin).
+- `lib/auth.ts` — `authorize()` against local Postgres: valid user, wrong password, inactive user, unknown user. Asserts `login.success` / `login.failure` audit rows.
+- `lib/db/bootstrap.ts` — runs against local Postgres: missing `ADMIN_PASSWORD` throws; idempotent on re-run; race-safe (two concurrent calls produce one admin).
 - `/api/users` — full CRUD coverage + the three safety rules + 409 on duplicate username.
 - `/api/health` — 200 healthy, 503 when DB pool paused.
 - `server.ts` Socket.io — authenticated connect succeeds, unauthenticated fails.
@@ -504,7 +513,7 @@ pm2 startOrReload ecosystem.config.cjs
 - NextAuth internals — only the `authorize()` function we own.
 
 ### Test infrastructure
-`tests/setup.ts` starts one Testcontainers Postgres per Vitest worker, runs the schema-creation parts of `db/init.sql`, then `pnpm migrate`. Each test runs inside a transaction that rolls back at teardown so suites don't bleed state. Target wall-clock: full suite under 60s on a dev laptop. If it drifts above that, switch to a single shared container with `TRUNCATE ... RESTART IDENTITY CASCADE` between tests.
+Tests connect to a pre-existing local Postgres instance via `TEST_DATABASE_URL` (default: `postgres://scada_app_user:scada_local_dev@localhost:5432/scada_test`). A `tests/global-setup.ts` file runs once in the Vitest main process (before any fork) to apply Drizzle migrations — this prevents concurrent-migration races on PostgreSQL ENUM types that have no `IF NOT EXISTS` guard. Each test suite runs in a single fork (`singleFork: true`). Tables are cleaned between tests via `TRUNCATE TABLE scada_app.audit_log, scada_app.sessions, scada_app.users RESTART IDENTITY CASCADE` in an `afterEach` hook. Target wall-clock: full suite under 60s on a dev laptop.
 
 ## Acceptance checklist
 
