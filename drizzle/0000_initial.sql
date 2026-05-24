@@ -1,4 +1,4 @@
-CREATE SCHEMA "scada_app";
+CREATE SCHEMA IF NOT EXISTS "scada_app";
 --> statement-breakpoint
 CREATE TYPE "scada_app"."user_role" AS ENUM('admin', 'designer', 'viewer');--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "scada_app"."audit_log" (
