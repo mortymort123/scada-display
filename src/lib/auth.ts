@@ -5,16 +5,12 @@ import { getDb } from './db/client';
 import { users } from './db/schema';
 import { verifyPassword } from './password';
 import { logAudit } from './audit';
-import { isRole, type Role } from './rbac';
+import { isRole } from './rbac';
 import { logger } from './logger';
 import { loginRateLimiter } from './rate-limit';
+import { authConfig, type AuthorizedUser } from './auth.config';
 
-export interface AuthorizedUser {
-  id: string;
-  name: string;
-  email: string;
-  role: Role;
-}
+export type { AuthorizedUser };
 
 export async function authorizeCredentials(
   creds: { username?: string; password?: string },
@@ -85,9 +81,7 @@ export async function authorizeCredentials(
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
-  session: { strategy: 'jwt', maxAge: 8 * 60 * 60 },
-  pages: { signIn: '/login' },
-  trustHost: true,
+  ...authConfig,
   providers: [
     Credentials({
       credentials: { username: {}, password: {} },
@@ -97,20 +91,4 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       },
     }),
   ],
-  callbacks: {
-    async jwt({ token, user }) {
-      if (user) {
-        token.uid = (user as AuthorizedUser).id;
-        token.role = (user as AuthorizedUser).role;
-      }
-      return token;
-    },
-    async session({ session, token }) {
-      if (token.uid && token.role && isRole(token.role)) {
-        session.user.id = String(token.uid);
-        session.user.role = token.role;
-      }
-      return session;
-    },
-  },
 });
