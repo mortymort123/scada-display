@@ -76,18 +76,19 @@ Phase 2 creates this table and enforces one base layer per display via applicati
 - Max size: 20 MB
 - **SVG path:** sanitize with DOMPurify + jsdom; write sanitized content to disk; extract dimensions from the sanitized SVG viewBox/width/height attributes
 - **Raster path:** write as-is; extract dimensions with `sharp`
-- File stored at `uploads/diagrams/<uuid>.<ext>` (project root, not under `public/`)
-- Returns `{ uploadId, format, width, height }`
+- Generates a `fileId` (UUID); stores file at `uploads/diagrams/<fileId>.<ext>` (project root, not under `public/`)
+- Returns `{ fileId, format, width, height }` — `fileId` is a transient identifier used only when calling `POST /api/displays/:id/layers` next; it is not a layer ID
 - Returns `400` for unsupported format, oversized file, or SVG where sanitization produces an empty document
 
-### `GET /api/uploads/:id` (viewer+)
+### `GET /api/uploads/:layerId` (viewer+)
 
-- Reads file path from the `display_layers` record (looked up by layer ID)
-- **SVG:** re-sanitizes at serve time; returns `Content-Type: image/svg+xml`
+- `:layerId` is the `display_layers.id` UUID — not the transient `fileId` from the upload step
+- Looks up the `display_layers` record to find the file path (`uploads/diagrams/<fileId>.<ext>`)
+- **SVG:** re-sanitizes at serve time (reads already-sanitized file, sanitizes again as defense-in-depth); returns `Content-Type: image/svg+xml`
 - **Raster:** streams file with appropriate `Content-Type`
 - Returns `404` if layer record not found or file missing from disk
-- Used as `<img src>` for thumbnails (safe — SVG-as-image does not execute scripts)
-- Used via `fetch().then(r => r.text())` for inline DOM injection in the viewer
+- Used as `<img src="/api/uploads/:layerId">` for thumbnails (safe — SVG-as-image does not execute scripts)
+- Used via `fetch("/api/uploads/:layerId").then(r => r.text())` for inline DOM injection in the viewer
 
 ---
 
@@ -102,10 +103,11 @@ Body: `{ name, description?, displayGroup?, slug? }`
 - Returns new display record
 
 ### `POST /api/displays/:id/layers` (designer+)
-Body: `{ uploadId, name? }`
-- Creates base `display_layers` record (`is_base: true`, `layer_order: 0`)
-- Copies `width`, `height`, `format`, `diagram_url` from the upload result
+Body: `{ fileId, name? }` — `fileId` is the transient ID returned by `POST /api/upload/diagram`
+- Creates base `display_layers` record (`is_base: true`, `layer_order: 0`); assigns its own UUID as `id`
+- Sets `diagram_url` to `uploads/diagrams/<fileId>.<ext>`; copies `format`, `width`, `height` from upload metadata
 - Updates `displays.diagram_url`, `diagram_width`, `diagram_height`
+- Returns the new layer record including its `id` (used as `:layerId` for `GET /api/uploads/:layerId`)
 
 ### `GET /api/displays` (viewer+)
 Returns: `{ id, name, slug, displayGroup, sortOrder, status, updatedAt, baseLayerId }[]`
@@ -191,7 +193,7 @@ Cascades to layers and (Phase 3+) tags via DB FK.
 ## Two-Step Create Flow
 
 1. Designer clicks "New Display" on the list page → modal: name (required) + description (optional) → `POST /api/displays` → redirects to `/displays/:slug`
-2. Viewer page detects no base layer exists → shows "No diagram uploaded yet" placeholder with an upload area (drag-and-drop or file picker) → on file select: `POST /api/upload/diagram` then `POST /api/displays/:id/layers` → page refreshes with diagram rendered
+2. Viewer page detects no base layer exists → shows "No diagram uploaded yet" placeholder with an upload area (drag-and-drop or file picker) → on file select: `POST /api/upload/diagram` (returns `fileId`) → `POST /api/displays/:id/layers` (passing `fileId`) → page refreshes with diagram rendered
 
 ---
 
