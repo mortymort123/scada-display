@@ -19,7 +19,8 @@ vi.mock('fs/promises', async (importOriginal) => {
 
 import { auth } from '@/lib/auth';
 import { POST as uploadPost } from '@/app/api/upload/diagram/route';
-import { writeFile as fsWriteFile } from 'fs/promises';
+import { writeFile as fsWriteFile, readFile as fsReadFile } from 'fs/promises';
+import fs from 'fs/promises';
 
 const VALID_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect/></svg>';
 
@@ -130,5 +131,83 @@ describe('POST /api/upload/diagram', () => {
     });
     const res = await uploadPost(req as any);
     expect(res.status).toBe(403);
+  });
+});
+
+import type { Pool } from 'pg';
+import { GET as uploadsGet } from '@/app/api/uploads/[layerId]/route';
+import { hashPassword } from '@/lib/password';
+
+async function seedDisplayWithLayer(pool: Pool, svgPath = 'uploads/diagrams/test-file.svg') {
+  const hash = await hashPassword('pw12345678');
+  const { rows: [user] } = await pool.query<{ id: string }>(
+    `INSERT INTO scada_app.users (username, email, password_hash, role)
+     VALUES ('d1','d@x',$1,'designer') RETURNING id`,
+    [hash],
+  );
+  const { rows: [display] } = await pool.query<{ id: string }>(
+    `INSERT INTO scada_app.displays (name, slug, created_by, updated_by)
+     VALUES ('Test', 'test', $1, $1) RETURNING id`,
+    [user.id],
+  );
+  const { rows: [layer] } = await pool.query<{ id: string }>(
+    `INSERT INTO scada_app.display_layers (display_id, name, diagram_url, diagram_format, is_base)
+     VALUES ($1, 'Base', $2, 'svg', true) RETURNING id`,
+    [display.id, svgPath],
+  );
+  return { userId: user.id, displayId: display.id, layerId: layer.id };
+}
+
+describe('GET /api/uploads/[layerId]', () => {
+  beforeEach(async () => {
+    await startTestDb();
+    vi.clearAllMocks();
+    // Default: readFile returns test SVG content
+    vi.mocked(fsReadFile).mockResolvedValue(
+      Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>') as any,
+    );
+  });
+
+  it('returns SVG content with correct Content-Type for svg layer', async () => {
+    const { pool } = await startTestDb();
+    const { layerId } = await seedDisplayWithLayer(pool);
+
+    const res = await uploadsGet(
+      new Request(`http://localhost/api/uploads/${layerId}`) as any,
+      { params: Promise.resolve({ layerId }) },
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('image/svg+xml');
+    const text = await res.text();
+    expect(text).toContain('<svg');
+  });
+
+  it('returns 404 for unknown layerId', async () => {
+    const res = await uploadsGet(
+      new Request('http://localhost/api/uploads/00000000-0000-0000-0000-000000000000') as any,
+      { params: Promise.resolve({ layerId: '00000000-0000-0000-0000-000000000000' }) },
+    );
+    expect(res.status).toBe(404);
+  });
+
+  it('returns 401 for unauthenticated request', async () => {
+    vi.mocked(auth).mockResolvedValueOnce(null);
+    const res = await uploadsGet(
+      new Request('http://localhost/api/uploads/anything') as any,
+      { params: Promise.resolve({ layerId: 'anything' }) },
+    );
+    expect(res.status).toBe(401);
+  });
+
+  it('returns 404 when file is missing from disk', async () => {
+    const { pool } = await startTestDb();
+    const { layerId } = await seedDisplayWithLayer(pool);
+    vi.mocked(fsReadFile).mockRejectedValueOnce(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+
+    const res = await uploadsGet(
+      new Request(`http://localhost/api/uploads/${layerId}`) as any,
+      { params: Promise.resolve({ layerId }) },
+    );
+    expect(res.status).toBe(404);
   });
 });
