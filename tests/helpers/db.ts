@@ -39,7 +39,9 @@ export async function stopTestDb() {
 
 export async function truncateAll(p: PoolInstance) {
   await p.query(`
-    TRUNCATE TABLE scada_app.audit_log,
+    TRUNCATE TABLE scada_app.display_layers,
+                   scada_app.displays,
+                   scada_app.audit_log,
                    scada_app.sessions,
                    scada_app.users
     RESTART IDENTITY CASCADE
