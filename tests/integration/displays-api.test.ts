@@ -205,3 +205,72 @@ describe('DELETE /api/displays/[id]', () => {
     expect(res.status).toBe(404);
   });
 });
+
+import { POST as postLayer } from '@/app/api/displays/[id]/layers/route';
+import { access as fsAccess } from 'fs/promises';
+
+// Mock fs so layer creation can check file existence without hitting disk
+// Note: Vitest 2.1.5 only propagates mocks to named imports, not default namespace
+// imports (import fs from 'fs/promises'). Using named import `access as fsAccess`
+// instead so vi.mocked() works correctly.
+vi.mock('fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('fs/promises')>();
+  return { ...actual, access: vi.fn().mockResolvedValue(undefined) };
+});
+
+describe('POST /api/displays/[id]/layers', () => {
+  beforeEach(async () => {
+    await startTestDb();
+    vi.clearAllMocks();
+    vi.mocked(fsAccess).mockResolvedValue(undefined); // file exists by default
+  });
+
+  it('creates a base layer and updates displays.diagram_url', async () => {
+    const userId = await seedUser();
+    const displayId = await seedDisplay(userId);
+    const fileId = '11111111-1111-1111-1111-111111111111';
+    const req = new Request('http://localhost', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ fileId, format: 'svg', width: 800, height: 600 }),
+    });
+    const res = await postLayer(req as any, ctx(displayId));
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.isBase).toBe(true);
+    expect(body.diagramFormat).toBe('svg');
+
+    const { pool } = await startTestDb();
+    const { rows } = await pool.query(
+      'SELECT diagram_width, diagram_height FROM scada_app.displays WHERE id=$1',
+      [displayId],
+    );
+    expect(rows[0].diagram_width).toBe(800);
+    expect(rows[0].diagram_height).toBe(600);
+  });
+
+  it('returns 404 when upload file does not exist on disk', async () => {
+    const userId = await seedUser();
+    const displayId = await seedDisplay(userId);
+    vi.mocked(fsAccess).mockRejectedValueOnce(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+    const req = new Request('http://localhost', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ fileId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', format: 'svg' }),
+    });
+    const res = await postLayer(req as any, ctx(displayId));
+    expect(res.status).toBe(404);
+    expect((await res.json()).error).toBe('upload_not_found');
+  });
+
+  it('returns 403 for viewer', async () => {
+    await seedUser('viewer');
+    const req = new Request('http://localhost', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ fileId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', format: 'svg' }),
+    });
+    const res = await postLayer(req as any, ctx('any-id'));
+    expect(res.status).toBe(403);
+  });
+});
