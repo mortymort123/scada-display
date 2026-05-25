@@ -1,4 +1,4 @@
-import { or, eq } from 'drizzle-orm';
+import { or, eq, and } from 'drizzle-orm';
 import { auth } from '@/lib/auth';
 import { getDb } from '@/lib/db/client';
 import { displayElements, displayConnectors } from '@/lib/db/schema';
@@ -14,19 +14,29 @@ export async function DELETE(
     return Response.json({ error: 'forbidden' }, { status: 403 });
   }
 
-  const { elementId } = await ctx.params;
+  const { id, elementId } = await ctx.params;
   const db = getDb();
 
   await db.transaction(async (tx) => {
     await tx
       .delete(displayConnectors)
       .where(
-        or(
-          eq(displayConnectors.sourceId, elementId),
-          eq(displayConnectors.targetId, elementId),
+        and(
+          eq(displayConnectors.displayId, id),
+          or(
+            eq(displayConnectors.sourceId, elementId),
+            eq(displayConnectors.targetId, elementId),
+          ),
         ),
       );
-    await tx.delete(displayElements).where(eq(displayElements.id, elementId));
+    await tx
+      .delete(displayElements)
+      .where(
+        and(
+          eq(displayElements.id, elementId),
+          eq(displayElements.displayId, id),
+        ),
+      );
   });
 
   return new Response(null, { status: 204 });

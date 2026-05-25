@@ -71,6 +71,10 @@ function DiagramCanvasInner({
   const { screenToFlowPosition } = useReactFlow();
   const { saveStatus, scheduleSave } = useCanvasSave(displayId, diagramWidth, diagramHeight);
   const hasLoadedRef = useRef(false);
+  const svgContentRef = useRef(svgContent);
+  svgContentRef.current = svgContent;
+  const baseLayerIdRef = useRef(baseLayerId);
+  baseLayerIdRef.current = baseLayerId;
 
   // Load elements on mount
   useEffect(() => {
@@ -90,14 +94,23 @@ function DiagramCanvasInner({
         return r.json() as Promise<{ elements: DisplayElement[]; connectors: DisplayConnector[] }>;
       })
       .then(({ elements, connectors }) => {
+        const latestBgNode: Node<BackgroundNodeData> = {
+          ...bgNode,
+          data: { svgContent: svgContentRef.current, layerId: baseLayerIdRef.current, diagramWidth, diagramHeight },
+        };
         const shapeNodes = elements.map((el) =>
           dbElementToNode(el, diagramWidth, diagramHeight),
         );
-        setNodes([bgNode, ...shapeNodes]);
+        setNodes([latestBgNode, ...shapeNodes]);
         setEdges(connectors.map((c) => dbConnectorToEdge(c)));
         hasLoadedRef.current = true;
       })
-      .catch((err) => console.error('[DiagramCanvas] failed to load elements:', err));
+      .catch((err) => {
+        console.error('[DiagramCanvas] failed to load elements:', err);
+        // Still show the background diagram even if elements fail to load
+        setNodes([bgNode]);
+        hasLoadedRef.current = true;
+      });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [displayId]);
 

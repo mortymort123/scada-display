@@ -1,9 +1,38 @@
 import { eq } from 'drizzle-orm';
+import { z } from 'zod';
 import { auth } from '@/lib/auth';
 import { getDb } from '@/lib/db/client';
 import { displayElements, displayConnectors } from '@/lib/db/schema';
 import { hasRole } from '@/lib/rbac';
-import type { DbElementPayload, DbConnectorPayload } from '@/lib/canvas/flow-to-db';
+
+const styleSchema = z.record(z.unknown());
+
+const elementSchema = z.object({
+  id: z.string().uuid(),
+  elementType: z.string().max(50),
+  x: z.number().finite(),
+  y: z.number().finite(),
+  width: z.number().finite().positive(),
+  height: z.number().finite().positive(),
+  zIndex: z.number().int().min(1),
+  label: z.string().nullable(),
+  style: styleSchema.default({}),
+});
+
+const connectorSchema = z.object({
+  id: z.string().uuid(),
+  sourceId: z.string().uuid(),
+  targetId: z.string().uuid(),
+  sourceHandle: z.string().max(20).nullable(),
+  targetHandle: z.string().max(20).nullable(),
+  label: z.string().nullable(),
+  style: styleSchema.default({}),
+});
+
+const PutBody = z.object({
+  elements: z.array(elementSchema).max(500),
+  connectors: z.array(connectorSchema).max(500),
+});
 
 export async function GET(
   _req: Request,
@@ -47,10 +76,11 @@ export async function PUT(
     return Response.json({ error: 'invalid_json' }, { status: 400 });
   }
 
-  const body = raw as {
-    elements: DbElementPayload[];
-    connectors: DbConnectorPayload[];
-  };
+  const parsed = PutBody.safeParse(raw);
+  if (!parsed.success) {
+    return Response.json({ error: 'invalid_input', issues: parsed.error.flatten() }, { status: 400 });
+  }
+  const body = parsed.data;
 
   const db = getDb();
 

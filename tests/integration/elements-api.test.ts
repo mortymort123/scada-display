@@ -165,7 +165,7 @@ describe('DELETE /api/displays/:id/elements/:elementId', () => {
     await seedUser();
     const res = await DELETE(
       new Request('http://localhost') as any,
-      ctxWithElement('any', '00000000-0000-0000-0000-000000000000'),
+      ctxWithElement('00000000-0000-0000-0000-000000000000', '00000000-0000-0000-0000-000000000000'),
     );
     expect(res.status).toBe(204);
   });
