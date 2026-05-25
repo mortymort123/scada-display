@@ -25,6 +25,8 @@ import { useCanvasSave } from './useCanvasSave';
 import { dbElementToNode, dbConnectorToEdge, type ElementNodeData } from '@/lib/canvas/db-to-flow';
 import { SHAPE_TYPES, type ShapeType } from '@/lib/canvas/shape-paths';
 import type { DisplayElement, DisplayConnector } from '@/lib/db/schema';
+import { useRouter } from 'next/navigation';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
 const nodeTypes = { background: BackgroundNode, shape: ShapeNode };
 const BACKGROUND_NODE_ID = '__background__';
@@ -58,6 +60,28 @@ function DiagramCanvasInner({
   const [activeTool, setActiveTool] = useState<ActiveTool>('select');
   const [selectedNode, setSelectedNode] = useState<Node<ElementNodeData> | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<Edge | null>(null);
+
+  const router = useRouter();
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  async function handleDelete() {
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const res = await fetch(`/api/displays/${displayId}`, { method: 'DELETE' });
+      if (res.status === 204 || res.status === 404) {
+        router.push('/displays');
+        return;
+      }
+      setDeleteError('Failed to delete display — please try again');
+    } catch {
+      setDeleteError('Failed to delete display — please try again');
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   const drawingRef = useRef<{
     isDrawing: boolean;
@@ -300,6 +324,14 @@ function DiagramCanvasInner({
       <div className="flex shrink-0 items-center gap-2 border-b bg-white px-3 py-2">
         <span className="font-medium text-sm">{displayName}</span>
         <div className="ml-auto flex items-center gap-2">
+          {userRole === 'admin' && (
+            <button
+              onClick={() => { setConfirmOpen(true); setDeleteError(null); }}
+              className="rounded px-2 py-1 text-xs font-medium transition-colors bg-red-50 text-red-700 hover:bg-red-100"
+            >
+              Delete display
+            </button>
+          )}
           {isDesigner && (
             <button
               onClick={onToggleEdit}
@@ -358,6 +390,17 @@ function DiagramCanvasInner({
           </div>
         )}
       </div>
+      {confirmOpen && (
+        <ConfirmDialog
+          title="Delete display?"
+          message={`This will permanently delete "${displayName}" and all its layers, shapes, and connectors. This cannot be undone.`}
+          confirmLabel="Delete"
+          onConfirm={handleDelete}
+          onCancel={() => { setConfirmOpen(false); setDeleteError(null); }}
+          pending={deleting}
+          errorMessage={deleteError ?? undefined}
+        />
+      )}
     </div>
   );
 }
