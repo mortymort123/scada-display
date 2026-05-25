@@ -1,3 +1,4 @@
+'use client';
 import React from 'react';
 
 // All shapes render in a viewBox="0 0 100 100" SVG with preserveAspectRatio="none".
