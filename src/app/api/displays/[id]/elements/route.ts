@@ -34,12 +34,20 @@ export async function PUT(
 ): Promise<Response> {
   const session = await auth();
   if (!session?.user) return Response.json({ error: 'unauthenticated' }, { status: 401 });
-  if (!hasRole(session.user.role as any, 'designer')) {
+  if (!hasRole(session.user.role, 'designer')) {
     return Response.json({ error: 'forbidden' }, { status: 403 });
   }
 
   const { id } = await ctx.params;
-  const body = (await req.json()) as {
+
+  let raw: unknown;
+  try {
+    raw = await req.json();
+  } catch {
+    return Response.json({ error: 'invalid_json' }, { status: 400 });
+  }
+
+  const body = raw as {
     elements: DbElementPayload[];
     connectors: DbConnectorPayload[];
   };
