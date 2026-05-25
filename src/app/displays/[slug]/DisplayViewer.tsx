@@ -172,7 +172,7 @@ function UploadArea({ displayId, onUploaded }: { displayId: string; onUploaded: 
         disabled={uploading}
         onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); }}
       />
-      {uploading ? 'Uploading…' : 'Click or drag a diagram here (SVG, PNG, JPEG — max 20 MB)'}
+      {uploading ? 'Uploading…' : 'Click to upload a diagram (SVG, PNG, JPEG — max 20 MB)'}
       {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
     </label>
   );

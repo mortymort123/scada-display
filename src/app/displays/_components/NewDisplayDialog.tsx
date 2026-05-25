@@ -22,7 +22,7 @@ export default function NewDisplayDialog() {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ name, description: description || undefined }),
       });
-      if (res.status === 409) { setError('A display with this name already exists'); return; }
+      if (res.status === 409) { setError('A display with a similar name already exists (slug conflict)'); return; }
       if (!res.ok) { setError('Failed to create display'); return; }
       const display = await res.json();
       router.push(`/displays/${display.slug}`);
@@ -49,7 +49,12 @@ export default function NewDisplayDialog() {
       />
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="secondary" onClick={() => setOpen(false)} disabled={pending}>
+        <Button type="button" variant="secondary" onClick={() => {
+          setOpen(false);
+          setName('');
+          setDescription('');
+          setError(undefined);
+        }} disabled={pending}>
           Cancel
         </Button>
         <Button type="submit" disabled={pending || !name.trim()}>
