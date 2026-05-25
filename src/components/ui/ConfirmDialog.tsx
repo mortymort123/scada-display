@@ -1,4 +1,5 @@
 'use client';
+import { useEffect, useId } from 'react';
 import { Button } from './Button';
 
 interface Props {
@@ -20,12 +21,27 @@ export function ConfirmDialog({
   pending,
   errorMessage,
 }: Props) {
+  const titleId = useId();
+  const descId = useId();
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !pending) {
+        e.stopPropagation();
+        onCancel();
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pending, onCancel]);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="confirm-dialog-title"
+      aria-labelledby={titleId}
+      aria-describedby={descId}
     >
       <div
         className="absolute inset-0 bg-black/40"
@@ -36,19 +52,19 @@ export function ConfirmDialog({
         onClick={(e) => e.stopPropagation()}
       >
         <h2
-          id="confirm-dialog-title"
+          id={titleId}
           className="mb-2 font-semibold text-gray-900"
         >
           {title}
         </h2>
-        <p className="mb-4 text-sm text-gray-600">{message}</p>
+        <p id={descId} className="mb-4 text-sm text-gray-600">{message}</p>
         {errorMessage && (
           <p className="mb-4 text-sm text-red-600" role="alert">
             {errorMessage}
           </p>
         )}
         <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onCancel} disabled={pending}>
+          <Button variant="secondary" onClick={onCancel} disabled={pending} autoFocus>
             Cancel
           </Button>
           <Button variant="danger" onClick={onConfirm} disabled={pending}>
