@@ -114,7 +114,7 @@ describe('POST /api/upload/diagram', () => {
   });
 
   it('returns 401 for unauthenticated request', async () => {
-    vi.mocked(auth).mockResolvedValueOnce(null);
+    vi.mocked(auth).mockResolvedValueOnce(null as any);
     const req = new Request('http://localhost/api/upload/diagram', {
       method: 'POST',
       body: makeSvgFormData(),
@@ -191,7 +191,7 @@ describe('GET /api/uploads/[layerId]', () => {
   });
 
   it('returns 401 for unauthenticated request', async () => {
-    vi.mocked(auth).mockResolvedValueOnce(null);
+    vi.mocked(auth).mockResolvedValueOnce(null as any);
     const res = await uploadsGet(
       new Request('http://localhost/api/uploads/anything') as any,
       { params: Promise.resolve({ layerId: 'anything' }) },

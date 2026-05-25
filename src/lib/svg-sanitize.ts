@@ -6,7 +6,8 @@ const EXTERNAL_URL_RE = /^(https?:)?\/\//i;
 
 function createPurify() {
   const { window } = new JSDOM('');
-  const purify = DOMPurify(window as unknown as Window);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const purify = DOMPurify(window as any);
 
   // Strip external URLs from href and xlink:href to prevent image/use exfiltration.
   purify.addHook('afterSanitizeAttributes', (node) => {

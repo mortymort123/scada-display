@@ -56,7 +56,7 @@ describe('GET /api/displays', () => {
   });
 
   it('returns 401 when unauthenticated', async () => {
-    vi.mocked(auth).mockResolvedValueOnce(null);
+    vi.mocked(auth).mockResolvedValueOnce(null as any);
     const res = await GET();
     expect(res.status).toBe(401);
   });

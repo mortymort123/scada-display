@@ -74,7 +74,7 @@ describe('GET /api/displays/:id/elements', () => {
   });
 
   it('returns 401 for unauthenticated request', async () => {
-    vi.mocked(auth).mockResolvedValueOnce(null);
+    vi.mocked(auth).mockResolvedValueOnce(null as any);
     const res = await GET(new Request('http://localhost') as any, ctx('any'));
     expect(res.status).toBe(401);
   });
@@ -122,7 +122,7 @@ describe('PUT /api/displays/:id/elements', () => {
   });
 
   it('returns 401 for unauthenticated', async () => {
-    vi.mocked(auth).mockResolvedValueOnce(null);
+    vi.mocked(auth).mockResolvedValueOnce(null as any);
     const res = await PUT(putReq('any', { elements: [], connectors: [] }), ctx('any'));
     expect(res.status).toBe(401);
   });
