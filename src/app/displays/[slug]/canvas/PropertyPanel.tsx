@@ -78,6 +78,10 @@ export function PropertyPanel({ selectedNode, selectedEdge }: PropertyPanelProps
   }
 
   const nodeStyle = selectedNode ? ((selectedNode.data as ElementNodeData).style ?? {}) : {};
+  const fillForColorInput = (() => {
+    const f = nodeStyle.fill as string | undefined;
+    return !f || f === 'transparent' ? '#ffffff' : f;
+  })();
   const edgeStyle = selectedEdge ? (((selectedEdge.data as { style?: Record<string, unknown> })?.style) ?? {}) : {};
 
   return (
@@ -101,7 +105,7 @@ export function PropertyPanel({ selectedNode, selectedEdge }: PropertyPanelProps
             <div className="flex items-center gap-2">
               <input
                 type="color"
-                value={(nodeStyle.fill as string) || '#ffffff'}
+                value={fillForColorInput}
                 onChange={(e) => updateNodeStyle('fill', e.target.value)}
                 className="w-7 h-7 cursor-pointer rounded border border-gray-200"
               />
