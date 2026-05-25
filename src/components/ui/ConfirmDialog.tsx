@@ -32,11 +32,10 @@ export function ConfirmDialog({
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !pending) {
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        onCancel();
-      }
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      if (!pending) onCancel();
     }
     window.addEventListener('keydown', onKey, { capture: true });
     return () => window.removeEventListener('keydown', onKey, { capture: true });
