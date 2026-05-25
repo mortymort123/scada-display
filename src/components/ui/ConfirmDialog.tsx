@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useId } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from './Button';
 
 interface Props {
@@ -25,21 +26,26 @@ export function ConfirmDialog({
   const descId = useId();
 
   useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    return () => { prev?.focus(); };
+  }, []);
+
+  useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape' && !pending) {
         e.stopPropagation();
+        e.stopImmediatePropagation();
         onCancel();
       }
     }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, { capture: true });
+    return () => window.removeEventListener('keydown', onKey, { capture: true });
   }, [pending, onCancel]);
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center"
       role="dialog"
-      aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={descId}
     >
@@ -53,7 +59,7 @@ export function ConfirmDialog({
       >
         <h2
           id={titleId}
-          className="mb-2 font-semibold text-gray-900"
+          className="mb-2 text-base font-semibold text-gray-900"
         >
           {title}
         </h2>
@@ -72,6 +78,7 @@ export function ConfirmDialog({
           </Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
