@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -13,7 +13,8 @@ import {
 import '@xyflow/react/dist/style.css';
 import { BackgroundNode, type BackgroundNodeData } from './nodes/BackgroundNode';
 import { ShapeNode } from './nodes/ShapeNode';
-import { dbElementToNode, dbConnectorToEdge } from '@/lib/canvas/db-to-flow';
+import { dbElementToNode, dbConnectorToEdge, type ElementNodeData } from '@/lib/canvas/db-to-flow';
+import type { DisplayElement, DisplayConnector } from '@/lib/db/schema';
 
 const nodeTypes = { background: BackgroundNode, shape: ShapeNode };
 
@@ -46,30 +47,45 @@ function DiagramCanvasInner({
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
 
-  const backgroundNode: Node<BackgroundNodeData> = {
-    id: BACKGROUND_NODE_ID,
-    type: 'background',
-    position: { x: 0, y: 0 },
-    data: { svgContent, layerId: baseLayerId, diagramWidth, diagramHeight },
-    zIndex: 0,
-    draggable: false,
-    selectable: false,
-    deletable: false,
-  };
-
-  // Load elements from API
+  // Load elements from API once per displayId
   useEffect(() => {
+    const bgNode: Node<BackgroundNodeData> = {
+      id: BACKGROUND_NODE_ID,
+      type: 'background',
+      position: { x: 0, y: 0 },
+      data: { svgContent, layerId: baseLayerId, diagramWidth, diagramHeight },
+      zIndex: 0,
+      draggable: false,
+      selectable: false,
+      deletable: false,
+    };
     fetch(`/api/displays/${displayId}/elements`)
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error(`elements fetch failed: ${r.status}`);
+        return r.json() as Promise<{ elements: DisplayElement[]; connectors: DisplayConnector[] }>;
+      })
       .then(({ elements, connectors }) => {
-        const shapeNodes = (elements as any[]).map((el) =>
+        const shapeNodes = elements.map((el) =>
           dbElementToNode(el, diagramWidth, diagramHeight),
         );
-        setNodes([backgroundNode, ...shapeNodes]);
-        setEdges((connectors as any[]).map((c) => dbConnectorToEdge(c)));
-      });
+        setNodes([bgNode, ...shapeNodes]);
+        setEdges(connectors.map((c) => dbConnectorToEdge(c)));
+      })
+      .catch((err) => console.error('[DiagramCanvas] failed to load elements:', err));
   // eslint-disable-next-line react-hooks/exhaustive-deps
+  // Intentional: reload only when display changes; svgContent/baseLayerId updated by the effect below
   }, [displayId]);
+
+  // Sync background node data when SVG content or dimensions change after initial load
+  useEffect(() => {
+    setNodes((nds) =>
+      nds.map((n) =>
+        n.id === BACKGROUND_NODE_ID
+          ? { ...n, data: { svgContent, layerId: baseLayerId, diagramWidth, diagramHeight } }
+          : n,
+      ),
+    );
+  }, [svgContent, baseLayerId, diagramWidth, diagramHeight, setNodes]);
 
   return (
     <div className="flex h-full flex-col">
