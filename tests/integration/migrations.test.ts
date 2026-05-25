@@ -10,7 +10,15 @@ describe('initial migration', () => {
       ORDER BY table_name
     `);
     const names = rows.map((r) => r.table_name);
-    expect(names).toEqual(['audit_log', 'sessions', 'users']);
+    expect(names).toEqual([
+      'audit_log',
+      'display_connectors',
+      'display_elements',
+      'display_layers',
+      'displays',
+      'sessions',
+      'users',
+    ]);
   });
 
   it('creates user_role enum', async () => {

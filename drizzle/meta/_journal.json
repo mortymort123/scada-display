@@ -15,6 +15,13 @@
       "when": 1779629398713,
       "tag": "0001_fantastic_violations",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1779696544089,
+      "tag": "0002_curved_nicolaos",
+      "breakpoints": true
     }
   ]
 }

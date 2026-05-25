@@ -108,3 +108,40 @@ export type Display = typeof displays.$inferSelect;
 export type NewDisplay = typeof displays.$inferInsert;
 export type DisplayLayer = typeof displayLayers.$inferSelect;
 export type NewDisplayLayer = typeof displayLayers.$inferInsert;
+
+export const displayElements = scadaApp.table('display_elements', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  displayId: uuid('display_id')
+    .references(() => displays.id, { onDelete: 'cascade' })
+    .notNull(),
+  elementType: varchar('element_type', { length: 50 }).notNull(),
+  x: real('x').notNull(),
+  y: real('y').notNull(),
+  width: real('width').notNull(),
+  height: real('height').notNull(),
+  zIndex: integer('z_index').notNull().default(1),
+  label: text('label'),
+  style: jsonb('style').notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const displayConnectors = scadaApp.table('display_connectors', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  displayId: uuid('display_id')
+    .references(() => displays.id, { onDelete: 'cascade' })
+    .notNull(),
+  sourceId: uuid('source_id').notNull(),
+  targetId: uuid('target_id').notNull(),
+  sourceHandle: varchar('source_handle', { length: 20 }),
+  targetHandle: varchar('target_handle', { length: 20 }),
+  label: text('label'),
+  style: jsonb('style').notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type DisplayElement = typeof displayElements.$inferSelect;
+export type NewDisplayElement = typeof displayElements.$inferInsert;
+export type DisplayConnector = typeof displayConnectors.$inferSelect;
+export type NewDisplayConnector = typeof displayConnectors.$inferInsert;
