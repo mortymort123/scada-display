@@ -1,13 +1,10 @@
 'use client';
 import { useEffect, useState } from 'react';
-// Temporary stubs — react-zoom-pan-pinch removed; replaced by DiagramCanvas in Task 8
-const TransformWrapper = ({ children }: { children: React.ReactNode }) => <>{children}</>;
-const TransformComponent = ({ children }: { children: React.ReactNode }) => <>{children}</>;
+import { DiagramCanvas } from './canvas/DiagramCanvas';
 
 interface Layer {
   id: string;
   diagramFormat: string;
-  diagramUrl: string;
 }
 
 interface DisplayData {
@@ -31,8 +28,6 @@ export default function DisplayViewer({ slug, userRole }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [editMode, setEditMode] = useState(false);
 
-  const isDesigner = userRole === 'designer' || userRole === 'admin';
-
   useEffect(() => {
     fetch(`/api/displays/${slug}`)
       .then(async (res) => {
@@ -41,9 +36,9 @@ export default function DisplayViewer({ slug, userRole }: Props) {
         const data: DisplayData = await res.json();
         setDisplay(data);
 
-        const base = data.layers.find((l) => l.diagramFormat === 'svg');
-        if (base) {
-          const svgRes = await fetch(`/api/uploads/${base.id}`);
+        const svgLayer = data.layers.find((l) => l.diagramFormat === 'svg');
+        if (svgLayer) {
+          const svgRes = await fetch(`/api/uploads/${svgLayer.id}`);
           if (svgRes.ok) setSvgContent(await svgRes.text());
         }
       })
@@ -51,88 +46,40 @@ export default function DisplayViewer({ slug, userRole }: Props) {
   }, [slug]);
 
   if (error) {
-    return (
-      <div className="flex h-full items-center justify-center text-red-600 text-sm">{error}</div>
-    );
+    return <div className="flex h-full items-center justify-center text-red-600 text-sm">{error}</div>;
   }
 
   if (!display) {
     return <div className="flex h-full items-center justify-center text-gray-400 text-sm">Loading…</div>;
   }
 
-  const anyBaseLayer = display.layers[0] ?? null;
+  const baseLayer = display.layers[0] ?? null;
   const canvasW = display.diagramWidth ?? 1200;
   const canvasH = display.diagramHeight ?? 900;
 
-  return (
-    <div className="flex h-full flex-col">
-      {/* Toolbar */}
-      <div className="flex shrink-0 items-center gap-2 border-b bg-white px-3 py-2">
-        <span className="font-medium text-sm">{display.name}</span>
-        <span
-          className={`text-xs px-1.5 py-0.5 rounded ${
-            display.status === 'published' ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-500'
-          }`}
-        >
-          {display.status}
-        </span>
-        <div className="ml-auto flex items-center gap-2">
-          {isDesigner && (
-            <button
-              onClick={() => setEditMode((e) => !e)}
-              className={`rounded px-2 py-1 text-xs font-medium transition-colors ${
-                editMode
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-              }`}
-            >
-              {editMode ? 'Editing' : 'Edit'}
-            </button>
-          )}
-        </div>
-      </div>
-
-      {editMode && (
-        <div className="shrink-0 bg-blue-50 border-b border-blue-200 px-3 py-1.5 text-xs text-blue-700">
-          Edit mode — tag placement available in Phase 3
-        </div>
-      )}
-
-      {/* Canvas */}
-      <div className="relative flex-1 overflow-hidden bg-gray-200">
-        {display.layers.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center gap-3 text-gray-500 text-sm">
-            <p>No diagram uploaded yet.</p>
-            {isDesigner && (
-              <UploadArea displayId={display.id} onUploaded={() => window.location.reload()} />
-            )}
-          </div>
-        ) : (
-          <TransformWrapper initialScale={1} minScale={0.05} maxScale={20} centerOnInit>
-            <TransformComponent
-              wrapperStyle={{ width: '100%', height: '100%' }}
-              contentStyle={{ width: canvasW, height: canvasH }}
-            >
-              <div style={{ width: canvasW, height: canvasH, position: 'relative' }}>
-                {svgContent ? (
-                  <div
-                    className="absolute inset-0"
-                    dangerouslySetInnerHTML={{ __html: svgContent }}
-                  />
-                ) : anyBaseLayer ? (
-                  <img
-                    src={`/api/uploads/${anyBaseLayer.id}`}
-                    alt={display.name}
-                    className="absolute inset-0 w-full h-full object-contain"
-                    draggable={false}
-                  />
-                ) : null}
-              </div>
-            </TransformComponent>
-          </TransformWrapper>
+  if (!baseLayer) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 text-gray-500 text-sm">
+        <p>No diagram uploaded yet.</p>
+        {(userRole === 'designer' || userRole === 'admin') && (
+          <UploadArea displayId={display.id} onUploaded={() => window.location.reload()} />
         )}
       </div>
-    </div>
+    );
+  }
+
+  return (
+    <DiagramCanvas
+      displayId={display.id}
+      displayName={display.name}
+      diagramWidth={canvasW}
+      diagramHeight={canvasH}
+      svgContent={svgContent}
+      baseLayerId={baseLayer.id}
+      userRole={userRole}
+      editMode={editMode}
+      onToggleEdit={() => setEditMode((e) => !e)}
+    />
   );
 }
 
