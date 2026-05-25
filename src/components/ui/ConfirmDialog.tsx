@@ -21,13 +21,26 @@ export function ConfirmDialog({
   errorMessage,
 }: Props) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="confirm-dialog-title"
+    >
       <div
         className="absolute inset-0 bg-black/40"
         onClick={!pending ? onCancel : undefined}
       />
-      <div className="relative z-10 w-full max-w-sm rounded-lg border bg-white p-5 shadow-xl">
-        <h2 className="mb-2 font-semibold text-gray-900">{title}</h2>
+      <div
+        className="relative z-10 w-full max-w-sm rounded-lg border bg-white p-5 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2
+          id="confirm-dialog-title"
+          className="mb-2 font-semibold text-gray-900"
+        >
+          {title}
+        </h2>
         <p className="mb-4 text-sm text-gray-600">{message}</p>
         {errorMessage && (
           <p className="mb-4 text-sm text-red-600" role="alert">
@@ -39,7 +52,7 @@ export function ConfirmDialog({
             Cancel
           </Button>
           <Button variant="danger" onClick={onConfirm} disabled={pending}>
-            {pending ? 'Deleting…' : confirmLabel}
+            {pending ? `${confirmLabel}…` : confirmLabel}
           </Button>
         </div>
       </div>
