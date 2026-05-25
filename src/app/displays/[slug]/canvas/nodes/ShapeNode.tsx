@@ -35,7 +35,7 @@ export function ShapeNode({ data, selected }: NodeProps) {
         preserveAspectRatio="none"
         style={{ display: 'block', opacity }}
       >
-        <g fill={fill} stroke={stroke} strokeWidth={strokeWidth}>
+        <g fill={fill} stroke={stroke} strokeWidth={strokeWidth} vectorEffect="non-scaling-stroke">
           {renderShapePath(shapeType as ShapeType)}
         </g>
         {label && (
