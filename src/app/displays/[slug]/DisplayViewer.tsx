@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch';
+// Temporary stubs — react-zoom-pan-pinch removed; replaced by DiagramCanvas in Task 8
+const TransformWrapper = ({ children }: { children: React.ReactNode }) => <>{children}</>;
+const TransformComponent = ({ children }: { children: React.ReactNode }) => <>{children}</>;
 
 interface Layer {
   id: string;
