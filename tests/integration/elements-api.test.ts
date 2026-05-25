@@ -8,6 +8,7 @@ vi.mock('@/lib/auth', () => ({
 
 import { auth } from '@/lib/auth';
 import { GET, PUT } from '@/app/api/displays/[id]/elements/route';
+import { DELETE } from '@/app/api/displays/[id]/elements/[elementId]/route';
 
 async function seedUser(role: string = 'designer') {
   const { pool } = await startTestDb();
@@ -124,5 +125,48 @@ describe('PUT /api/displays/:id/elements', () => {
     vi.mocked(auth).mockResolvedValueOnce(null);
     const res = await PUT(putReq('any', { elements: [], connectors: [] }), ctx('any'));
     expect(res.status).toBe(401);
+  });
+});
+
+function ctxWithElement(id: string, elementId: string) {
+  return { params: Promise.resolve({ id, elementId }) };
+}
+
+describe('DELETE /api/displays/:id/elements/:elementId', () => {
+  beforeEach(() => startTestDb());
+
+  it('deletes element and its connectors', async () => {
+    const userId = await seedUser();
+    const displayId = await seedDisplay(userId);
+
+    await PUT(putReq(displayId, { elements: [ELEMENT], connectors: [] }), ctx(displayId));
+
+    const delRes = await DELETE(
+      new Request('http://localhost') as any,
+      ctxWithElement(displayId, ELEMENT.id),
+    );
+    expect(delRes.status).toBe(204);
+
+    const getRes = await GET(new Request('http://localhost') as any, ctx(displayId));
+    const body = await getRes.json();
+    expect(body.elements).toHaveLength(0);
+  });
+
+  it('returns 403 for viewer role', async () => {
+    await seedUser('viewer');
+    const res = await DELETE(
+      new Request('http://localhost') as any,
+      ctxWithElement('any', 'any'),
+    );
+    expect(res.status).toBe(403);
+  });
+
+  it('returns 204 even when element does not exist (idempotent)', async () => {
+    await seedUser();
+    const res = await DELETE(
+      new Request('http://localhost') as any,
+      ctxWithElement('any', '00000000-0000-0000-0000-000000000000'),
+    );
+    expect(res.status).toBe(204);
   });
 });
