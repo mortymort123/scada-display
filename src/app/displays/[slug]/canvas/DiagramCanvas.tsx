@@ -66,6 +66,7 @@ function DiagramCanvasInner({
     shapeType: ShapeType;
     ghostId: string;
   } | null>(null);
+  const globalMouseUpRef = useRef<((e: MouseEvent) => void) | null>(null);
 
   const { screenToFlowPosition } = useReactFlow();
   const { saveStatus, scheduleSave } = useCanvasSave(displayId, diagramWidth, diagramHeight);
@@ -186,6 +187,17 @@ function DiagramCanvasInner({
         shapeType: activeTool as ShapeType,
         ghostId,
       };
+      // Fallback: clean up ghost if mouse is released outside the canvas wrapper
+      const cleanup = () => {
+        if (drawingRef.current?.ghostId === ghostId) {
+          setNodes((ns) => ns.filter((n) => n.id !== ghostId));
+          drawingRef.current = null;
+        }
+        window.removeEventListener('mouseup', cleanup);
+        globalMouseUpRef.current = null;
+      };
+      globalMouseUpRef.current = cleanup;
+      window.addEventListener('mouseup', cleanup, { once: true });
       const ghostNode: Node<ElementNodeData> = {
         id: ghostId,
         type: 'shape',
@@ -226,6 +238,11 @@ function DiagramCanvasInner({
       if (!drawingRef.current?.isDrawing) return;
       const { startX, startY, shapeType, ghostId } = drawingRef.current;
       drawingRef.current = null;
+      // Cancel the global fallback since we handled it here
+      if (globalMouseUpRef.current) {
+        window.removeEventListener('mouseup', globalMouseUpRef.current);
+        globalMouseUpRef.current = null;
+      }
 
       const pos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
       const x = Math.min(startX, pos.x);
@@ -239,20 +256,20 @@ function DiagramCanvasInner({
       }
 
       const finalId = uuid();
-      setNodes((ns) =>
-        ns.filter((n) => n.id !== ghostId).concat({
-          id: finalId,
-          type: 'shape',
-          position: { x, y },
-          data: {
-            label: null,
-            style: { fill: 'transparent', stroke: '#374151', strokeWidth: 1.5, opacity: 1, fontSize: 12 },
-            shapeType,
-          },
-          zIndex: 1,
-          style: { width: w, height: h },
-        } as Node<ElementNodeData>),
-      );
+      const newNode: Node<ElementNodeData> = {
+        id: finalId,
+        type: 'shape',
+        position: { x, y },
+        data: {
+          label: null,
+          style: { fill: 'transparent', stroke: '#374151', strokeWidth: 1.5, opacity: 1, fontSize: 12 },
+          shapeType,
+        },
+        zIndex: 1,
+        style: { width: w, height: h },
+      };
+      setNodes((ns) => ns.filter((n) => n.id !== ghostId).concat(newNode));
+      setSelectedNode(newNode);
       setActiveTool('select');
     },
     [screenToFlowPosition, setNodes],
@@ -314,7 +331,8 @@ function DiagramCanvasInner({
         </ReactFlow>
 
         {editMode && isDesigner && (
-          <>
+          /* eslint-disable-next-line jsx-a11y/no-static-element-interactions */
+          <div onMouseDown={(e) => e.stopPropagation()} onMouseMove={(e) => e.stopPropagation()} onMouseUp={(e) => e.stopPropagation()}>
             <EditorToolbar
               activeTool={activeTool}
               onToolChange={setActiveTool}
@@ -324,7 +342,7 @@ function DiagramCanvasInner({
               selectedNode={selectedNode}
               selectedEdge={selectedEdge}
             />
-          </>
+          </div>
         )}
       </div>
     </div>
