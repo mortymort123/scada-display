@@ -5,13 +5,15 @@ import Link from 'next/link';
 export default function AppShell({
   user,
   children,
+  fullHeight = false,
 }: {
   user: { name: string; role: 'admin' | 'designer' | 'viewer' };
   children: React.ReactNode;
+  fullHeight?: boolean;
 }) {
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="flex items-center justify-between border-b bg-white px-4 py-2">
+    <div className={fullHeight ? 'flex h-screen flex-col bg-gray-50' : 'min-h-screen bg-gray-50'}>
+      <header className="flex shrink-0 items-center justify-between border-b bg-white px-4 py-2">
         <div className="font-semibold">SCADA Display</div>
         <nav className="flex items-center gap-4 text-sm">
           <Link href="/displays" className="hover:underline">
@@ -32,7 +34,9 @@ export default function AppShell({
           </button>
         </nav>
       </header>
-      <main className="p-4">{children}</main>
+      <main className={fullHeight ? 'flex flex-1 flex-col overflow-hidden' : 'p-4'}>
+        {children}
+      </main>
     </div>
   );
 }
