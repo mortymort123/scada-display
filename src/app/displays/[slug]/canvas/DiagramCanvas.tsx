@@ -1,5 +1,5 @@
 'use client';
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -7,17 +7,26 @@ import {
   ConnectionMode,
   useNodesState,
   useEdgesState,
+  addEdge,
+  useReactFlow,
   type Node,
   type Edge,
+  type Connection,
+  type NodeMouseHandler,
+  type EdgeMouseHandler,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import { v4 as uuid } from 'uuid';
 import { BackgroundNode, type BackgroundNodeData } from './nodes/BackgroundNode';
 import { ShapeNode } from './nodes/ShapeNode';
+import { EditorToolbar, type ActiveTool } from './EditorToolbar';
+import { PropertyPanel } from './PropertyPanel';
+import { useCanvasSave } from './useCanvasSave';
 import { dbElementToNode, dbConnectorToEdge, type ElementNodeData } from '@/lib/canvas/db-to-flow';
+import { SHAPE_TYPES, type ShapeType } from '@/lib/canvas/shape-paths';
 import type { DisplayElement, DisplayConnector } from '@/lib/db/schema';
 
 const nodeTypes = { background: BackgroundNode, shape: ShapeNode };
-
 const BACKGROUND_NODE_ID = '__background__';
 
 interface DiagramCanvasProps {
@@ -46,8 +55,23 @@ function DiagramCanvasInner({
   const isDesigner = userRole === 'designer' || userRole === 'admin';
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+  const [activeTool, setActiveTool] = useState<ActiveTool>('select');
+  const [selectedNode, setSelectedNode] = useState<Node<ElementNodeData> | null>(null);
+  const [selectedEdge, setSelectedEdge] = useState<Edge | null>(null);
 
-  // Load elements from API once per displayId
+  const drawingRef = useRef<{
+    isDrawing: boolean;
+    startX: number;
+    startY: number;
+    shapeType: ShapeType;
+    ghostId: string;
+  } | null>(null);
+
+  const { screenToFlowPosition } = useReactFlow();
+  const { saveStatus, scheduleSave } = useCanvasSave(displayId, diagramWidth, diagramHeight);
+  const hasLoadedRef = useRef(false);
+
+  // Load elements on mount
   useEffect(() => {
     const bgNode: Node<BackgroundNodeData> = {
       id: BACKGROUND_NODE_ID,
@@ -70,10 +94,10 @@ function DiagramCanvasInner({
         );
         setNodes([bgNode, ...shapeNodes]);
         setEdges(connectors.map((c) => dbConnectorToEdge(c)));
+        hasLoadedRef.current = true;
       })
       .catch((err) => console.error('[DiagramCanvas] failed to load elements:', err));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  // Intentional: reload only when display changes; svgContent/baseLayerId updated by the effect below
   }, [displayId]);
 
   // Sync background node data when SVG content or dimensions change after initial load
@@ -87,9 +111,162 @@ function DiagramCanvasInner({
     );
   }, [svgContent, baseLayerId, diagramWidth, diagramHeight, setNodes]);
 
+  // Auto-save on any nodes/edges change after initial load (debounced, edit mode only)
+  useEffect(() => {
+    if (!editMode || !hasLoadedRef.current) return;
+    scheduleSave(nodes, edges);
+  // scheduleSave is stable (useCallback); nodes/edges are the triggers
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nodes, edges, editMode]);
+
+  const onConnect = useCallback(
+    (connection: Connection) => {
+      setEdges((es) => addEdge({ ...connection, id: uuid() }, es));
+    },
+    [setEdges],
+  );
+
+  const onNodeClick: NodeMouseHandler = useCallback(
+    (_e, node) => {
+      if (node.id === BACKGROUND_NODE_ID) return;
+      if (activeTool === 'delete') {
+        setNodes((ns) => ns.filter((n) => n.id !== node.id));
+        setEdges((es) => es.filter((e) => e.source !== node.id && e.target !== node.id));
+        setSelectedNode(null);
+      } else {
+        setSelectedNode(node as Node<ElementNodeData>);
+        setSelectedEdge(null);
+      }
+    },
+    [activeTool, setNodes, setEdges],
+  );
+
+  const onEdgeClick: EdgeMouseHandler = useCallback(
+    (_e, edge) => {
+      if (activeTool === 'delete') {
+        setEdges((es) => es.filter((e) => e.id !== edge.id));
+        setSelectedEdge(null);
+      } else {
+        setSelectedEdge(edge);
+        setSelectedNode(null);
+      }
+    },
+    [activeTool, setEdges],
+  );
+
+  // Keyboard delete for selected elements
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key !== 'Backspace' && e.key !== 'Delete') return;
+      if (selectedNode) {
+        setNodes((ns) => ns.filter((n) => n.id !== selectedNode.id));
+        setEdges((es) => es.filter((e) => e.source !== selectedNode.id && e.target !== selectedNode.id));
+        setSelectedNode(null);
+      }
+      if (selectedEdge) {
+        setEdges((es) => es.filter((e) => e.id !== selectedEdge.id));
+        setSelectedEdge(null);
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedNode, selectedEdge, setNodes, setEdges]);
+
+  // Shape placement — mousedown on pane starts a draw
+  const onPaneMouseDown = useCallback(
+    (e: React.MouseEvent) => {
+      if (!editMode || !SHAPE_TYPES.includes(activeTool as ShapeType)) return;
+      const pos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+      const ghostId = uuid();
+      drawingRef.current = {
+        isDrawing: true,
+        startX: pos.x,
+        startY: pos.y,
+        shapeType: activeTool as ShapeType,
+        ghostId,
+      };
+      const ghostNode: Node<ElementNodeData> = {
+        id: ghostId,
+        type: 'shape',
+        position: { x: pos.x, y: pos.y },
+        data: { label: null, style: { fill: '#dbeafe', stroke: '#3B82F6', opacity: 0.7 }, shapeType: activeTool as ShapeType },
+        zIndex: 99,
+        style: { width: 0, height: 0 },
+        draggable: false,
+        selectable: false,
+      };
+      setNodes((ns) => [...ns, ghostNode]);
+    },
+    [editMode, activeTool, screenToFlowPosition, setNodes],
+  );
+
+  const onPaneMouseMove = useCallback(
+    (e: React.MouseEvent) => {
+      if (!drawingRef.current?.isDrawing) return;
+      const { startX, startY, ghostId } = drawingRef.current;
+      const pos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+      const x = Math.min(startX, pos.x);
+      const y = Math.min(startY, pos.y);
+      const w = Math.abs(pos.x - startX);
+      const h = Math.abs(pos.y - startY);
+      setNodes((ns) =>
+        ns.map((n) =>
+          n.id === ghostId
+            ? { ...n, position: { x, y }, style: { ...n.style, width: w, height: h } }
+            : n,
+        ),
+      );
+    },
+    [screenToFlowPosition, setNodes],
+  );
+
+  const onPaneMouseUp = useCallback(
+    (e: React.MouseEvent) => {
+      if (!drawingRef.current?.isDrawing) return;
+      const { startX, startY, shapeType, ghostId } = drawingRef.current;
+      drawingRef.current = null;
+
+      const pos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+      const x = Math.min(startX, pos.x);
+      const y = Math.min(startY, pos.y);
+      const w = Math.abs(pos.x - startX);
+      const h = Math.abs(pos.y - startY);
+
+      if (w < 10 || h < 10) {
+        setNodes((ns) => ns.filter((n) => n.id !== ghostId));
+        return;
+      }
+
+      const finalId = uuid();
+      setNodes((ns) =>
+        ns.filter((n) => n.id !== ghostId).concat({
+          id: finalId,
+          type: 'shape',
+          position: { x, y },
+          data: {
+            label: null,
+            style: { fill: 'transparent', stroke: '#374151', strokeWidth: 1.5, opacity: 1, fontSize: 12 },
+            shapeType,
+          },
+          zIndex: 1,
+          style: { width: w, height: h },
+        } as Node<ElementNodeData>),
+      );
+      setActiveTool('select');
+    },
+    [screenToFlowPosition, setNodes],
+  );
+
+  const canvasStyle: React.CSSProperties =
+    editMode && SHAPE_TYPES.includes(activeTool as ShapeType)
+      ? { cursor: 'crosshair' }
+      : activeTool === 'delete'
+      ? { cursor: 'not-allowed' }
+      : {};
+
   return (
     <div className="flex h-full flex-col">
-      {/* Toolbar */}
       <div className="flex shrink-0 items-center gap-2 border-b bg-white px-3 py-2">
         <span className="font-medium text-sm">{displayName}</span>
         <div className="ml-auto flex items-center gap-2">
@@ -106,18 +283,28 @@ function DiagramCanvasInner({
         </div>
       </div>
 
-      {/* Canvas */}
-      <div className="relative flex-1">
+      <div
+        className="relative flex-1"
+        style={canvasStyle}
+        onMouseDown={onPaneMouseDown}
+        onMouseMove={onPaneMouseMove}
+        onMouseUp={onPaneMouseUp}
+      >
         <ReactFlow
           nodes={nodes}
           edges={edges}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
+          onConnect={onConnect}
+          onNodeClick={onNodeClick}
+          onEdgeClick={onEdgeClick}
+          onPaneClick={() => { setSelectedNode(null); setSelectedEdge(null); }}
           nodeTypes={nodeTypes}
           connectionMode={ConnectionMode.Loose}
-          nodesDraggable={false}
-          nodesConnectable={false}
-          elementsSelectable={false}
+          nodesDraggable={editMode && activeTool === 'select'}
+          nodesConnectable={editMode && activeTool === 'connector'}
+          elementsSelectable={editMode}
+          panOnDrag={activeTool === 'select' || !editMode}
           fitView
           fitViewOptions={{ padding: 0.05 }}
           minZoom={0.05}
@@ -125,6 +312,20 @@ function DiagramCanvasInner({
         >
           <Background />
         </ReactFlow>
+
+        {editMode && isDesigner && (
+          <>
+            <EditorToolbar
+              activeTool={activeTool}
+              onToolChange={setActiveTool}
+              saveStatus={saveStatus}
+            />
+            <PropertyPanel
+              selectedNode={selectedNode}
+              selectedEdge={selectedEdge}
+            />
+          </>
+        )}
       </div>
     </div>
   );
