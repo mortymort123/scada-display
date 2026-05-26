@@ -1,3 +1,4 @@
+// DEPRECATED: Use GET /api/displays/:id/uploads/:uploadId instead. Left in place for existing data.
 import path from 'path';
 import { readFile } from 'fs/promises';
 import { eq } from 'drizzle-orm';

@@ -1,3 +1,4 @@
+// DEPRECATED: Use POST /api/displays/:id/uploads instead. Left in place for existing integrations.
 import { randomUUID } from 'crypto';
 import { mkdir, writeFile } from 'fs/promises';
 import { auth } from '@/lib/auth';

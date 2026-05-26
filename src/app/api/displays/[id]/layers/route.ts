@@ -1,3 +1,4 @@
+// DEPRECATED: display_layers are no longer created by the UI. Left in place for existing data.
 import { z } from 'zod';
 import { eq } from 'drizzle-orm';
 import { access as fsAccess } from 'fs/promises';
