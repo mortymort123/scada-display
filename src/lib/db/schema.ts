@@ -71,6 +71,7 @@ export const displays = scadaApp.table('displays', {
   slug: varchar('slug', { length: 255 }).unique().notNull(),
   description: text('description'),
   diagramUrl: text('diagram_url'),
+  /* repurposed as canvas dimensions — default 1920×1080 set on display creation */
   diagramWidth: integer('diagram_width'),
   diagramHeight: integer('diagram_height'),
   canvasConfig: jsonb('canvas_config').notNull().default({}),
@@ -88,6 +89,7 @@ export const displays = scadaApp.table('displays', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+/* DEPRECATED: superseded by display_uploads + ImageNode elements. Left in place for existing data. */
 export const displayLayers = scadaApp.table('display_layers', {
   id: uuid('id').primaryKey().defaultRandom(),
   displayId: uuid('display_id')
@@ -109,6 +111,21 @@ export type NewDisplay = typeof displays.$inferInsert;
 export type DisplayLayer = typeof displayLayers.$inferSelect;
 export type NewDisplayLayer = typeof displayLayers.$inferInsert;
 
+export const displayUploads = scadaApp.table('display_uploads', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  displayId: uuid('display_id')
+    .references(() => displays.id, { onDelete: 'cascade' })
+    .notNull(),
+  fileId: varchar('file_id', { length: 255 }).notNull(),
+  format: varchar('format', { length: 10 }).notNull(),
+  width: integer('width'),
+  height: integer('height'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type DisplayUpload = typeof displayUploads.$inferSelect;
+export type NewDisplayUpload = typeof displayUploads.$inferInsert;
+
 export const displayElements = scadaApp.table('display_elements', {
   id: uuid('id').primaryKey().defaultRandom(),
   displayId: uuid('display_id')
@@ -122,6 +139,7 @@ export const displayElements = scadaApp.table('display_elements', {
   zIndex: integer('z_index').notNull().default(1),
   label: text('label'),
   style: jsonb('style').notNull().default({}),
+  uploadId: uuid('upload_id').references(() => displayUploads.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
