@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { mkdir, writeFile } from 'fs/promises';
+import { eq } from 'drizzle-orm';
 import { auth } from '@/lib/auth';
 import { hasRole } from '@/lib/rbac';
 import { getDb } from '@/lib/db/client';
@@ -14,7 +15,7 @@ export async function POST(
 ): Promise<Response> {
   const session = await auth();
   if (!session?.user) return Response.json({ error: 'unauthenticated' }, { status: 401 });
-  if (!hasRole(session.user.role as any, 'designer')) {
+  if (!hasRole(session.user.role, 'designer')) {
     return Response.json({ error: 'forbidden' }, { status: 403 });
   }
 
@@ -71,14 +72,20 @@ export async function POST(
   const fileId = randomUUID();
   const filePath = fileIdToPath(fileId, format);
 
-  await mkdir(getUploadDir(), { recursive: true });
-  await writeFile(filePath, fileContent);
-
   const db = getDb();
   const [record] = await db
     .insert(displayUploads)
     .values({ displayId, fileId, format, width, height })
     .returning();
+
+  try {
+    await mkdir(getUploadDir(), { recursive: true });
+    await writeFile(filePath, fileContent);
+  } catch (err) {
+    // File write failed — delete the DB row so we don't leave a dangling reference
+    await db.delete(displayUploads).where(eq(displayUploads.id, record.id)).catch(() => undefined);
+    throw err;
+  }
 
   return Response.json({ uploadId: record.id, format, width, height }, { status: 201 });
 }
