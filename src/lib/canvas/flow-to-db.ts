@@ -1,6 +1,6 @@
 import type { Node, Edge } from '@xyflow/react';
 import { pixelsToPercent, pixelWidthToPct, pixelHeightToPct } from './percent-convert';
-import type { ElementNodeData } from './db-to-flow';
+import type { ElementNodeData, ImageNodeData } from './db-to-flow';
 
 export interface DbElementPayload {
   id: string;
@@ -12,6 +12,7 @@ export interface DbElementPayload {
   zIndex: number;
   label: string | null;
   style: Record<string, unknown>;
+  uploadId: string | null;
 }
 
 export interface DbConnectorPayload {
@@ -25,23 +26,42 @@ export interface DbConnectorPayload {
 }
 
 export function nodeToDbElement(
-  node: Node<ElementNodeData>,
-  diagramWidth: number,
-  diagramHeight: number,
+  node: Node,
+  canvasWidth: number,
+  canvasHeight: number,
 ): DbElementPayload {
   const w = typeof node.style?.width === 'number' ? node.style.width : 120;
   const h = typeof node.style?.height === 'number' ? node.style.height : 80;
-  const pct = pixelsToPercent(node.position.x, node.position.y, diagramWidth, diagramHeight);
+  const pct = pixelsToPercent(node.position.x, node.position.y, canvasWidth, canvasHeight);
+
+  if (node.type === 'image') {
+    const data = node.data as ImageNodeData;
+    return {
+      id: node.id,
+      elementType: 'image',
+      x: pct.x,
+      y: pct.y,
+      width: pixelWidthToPct(w, canvasWidth),
+      height: pixelHeightToPct(h, canvasHeight),
+      zIndex: node.zIndex ?? 1,
+      label: null,
+      style: { format: data.format ?? 'svg' },
+      uploadId: data.uploadId ?? null,
+    };
+  }
+
+  const data = node.data as ElementNodeData;
   return {
     id: node.id,
-    elementType: node.data.shapeType,
+    elementType: data.shapeType,
     x: pct.x,
     y: pct.y,
-    width: pixelWidthToPct(w, diagramWidth),
-    height: pixelHeightToPct(h, diagramHeight),
+    width: pixelWidthToPct(w, canvasWidth),
+    height: pixelHeightToPct(h, canvasHeight),
     zIndex: node.zIndex ?? 1,
-    label: node.data.label ?? null,
-    style: node.data.style ?? {},
+    label: data.label ?? null,
+    style: data.style ?? {},
+    uploadId: null,
   };
 }
 

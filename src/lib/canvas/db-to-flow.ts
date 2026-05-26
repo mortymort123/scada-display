@@ -13,12 +13,39 @@ export interface ElementNodeData {
   [key: string]: unknown;
 }
 
+export interface ImageNodeData {
+  uploadId: string | null;
+  format: string;
+  displayId: string;
+  [key: string]: unknown;
+}
+
 export function dbElementToNode(
   el: DisplayElement,
-  diagramWidth: number,
-  diagramHeight: number,
-): Node<ElementNodeData> {
-  const position = percentToPixels(el.x, el.y, diagramWidth, diagramHeight);
+  canvasWidth: number,
+  canvasHeight: number,
+  displayId: string,
+): Node {
+  const position = percentToPixels(el.x, el.y, canvasWidth, canvasHeight);
+  const w = pctWidthToPixels(el.width, canvasWidth);
+  const h = pctHeightToPixels(el.height, canvasHeight);
+
+  if (el.elementType === 'image') {
+    const style = (el.style as Record<string, unknown>) ?? {};
+    return {
+      id: el.id,
+      type: 'image',
+      position,
+      data: {
+        uploadId: el.uploadId ?? null,
+        format: (style.format as string) ?? 'svg',
+        displayId,
+      } satisfies ImageNodeData,
+      zIndex: el.zIndex,
+      style: { width: w, height: h },
+    };
+  }
+
   return {
     id: el.id,
     type: 'shape',
@@ -27,12 +54,9 @@ export function dbElementToNode(
       label: el.label ?? null,
       style: (el.style as Record<string, unknown>) ?? {},
       shapeType: el.elementType,
-    },
+    } satisfies ElementNodeData,
     zIndex: el.zIndex,
-    style: {
-      width: pctWidthToPixels(el.width, diagramWidth),
-      height: pctHeightToPixels(el.height, diagramHeight),
-    },
+    style: { width: w, height: h },
   };
 }
 

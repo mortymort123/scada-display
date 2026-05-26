@@ -123,7 +123,7 @@ function DiagramCanvasInner({
           data: { svgContent: svgContentRef.current, layerId: baseLayerIdRef.current, diagramWidth, diagramHeight },
         };
         const shapeNodes = elements.map((el) =>
-          dbElementToNode(el, diagramWidth, diagramHeight),
+          dbElementToNode(el, diagramWidth, diagramHeight, displayId),
         );
         setNodes([latestBgNode, ...shapeNodes]);
         setEdges(connectors.map((c) => dbConnectorToEdge(c)));

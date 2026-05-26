@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Node, Edge } from '@xyflow/react';
 import { nodeToDbElement, edgeToDbConnector } from '@/lib/canvas/flow-to-db';
-import type { ElementNodeData } from '@/lib/canvas/db-to-flow';
 
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -20,7 +19,7 @@ export function useCanvasSave(
     async (nodes: Node[], edges: Edge[]) => {
       const shapeNodes = nodes.filter((n) => n.id !== BACKGROUND_NODE_ID);
       const elements = shapeNodes.map((n) =>
-        nodeToDbElement(n as Node<ElementNodeData>, diagramWidth, diagramHeight),
+        nodeToDbElement(n, diagramWidth, diagramHeight),
       );
       const connectors = edges.map((e) => edgeToDbConnector(e));
 
