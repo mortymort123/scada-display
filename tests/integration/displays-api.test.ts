@@ -101,6 +101,21 @@ describe('POST /api/displays', () => {
     const res = await POST(postReq({ description: 'oops' }));
     expect(res.status).toBe(400);
   });
+
+  it('POST sets diagram_width=1920 and diagram_height=1080 by default', async () => {
+    await seedUser('designer');
+    const res = await POST(
+      new Request('http://localhost/api/displays', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Canvas Size Default Test' }),
+      }) as any,
+    );
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.diagramWidth).toBe(1920);
+    expect(body.diagramHeight).toBe(1080);
+  });
 });
 
 import { GET as getById, PUT, DELETE } from '@/app/api/displays/[id]/route';
@@ -174,6 +189,37 @@ describe('PUT /api/displays/[id]', () => {
     });
     const res = await PUT(req as any, ctx('any-id'));
     expect(res.status).toBe(403);
+  });
+
+  it('PUT updates canvasWidth and canvasHeight', async () => {
+    const userId = await seedUser('designer');
+    const displayId = await seedDisplay(userId);
+    const res = await PUT(
+      new Request(`http://localhost/api/displays/${displayId}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ canvasWidth: 2560, canvasHeight: 1440 }),
+      }) as any,
+      ctx(displayId),
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.diagramWidth).toBe(2560);
+    expect(body.diagramHeight).toBe(1440);
+  });
+
+  it('PUT rejects canvasWidth below 100', async () => {
+    const userId = await seedUser('designer');
+    const displayId = await seedDisplay(userId);
+    const res = await PUT(
+      new Request(`http://localhost/api/displays/${displayId}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ canvasWidth: 50 }),
+      }) as any,
+      ctx(displayId),
+    );
+    expect(res.status).toBe(400);
   });
 });
 

@@ -17,6 +17,7 @@ const elementSchema = z.object({
   zIndex: z.number().int().min(1),
   label: z.string().nullable(),
   style: styleSchema.default({}),
+  uploadId: z.string().uuid().nullable().optional(),
 });
 
 const connectorSchema = z.object({
@@ -101,6 +102,7 @@ export async function PUT(
           zIndex: el.zIndex,
           label: el.label,
           style: el.style,
+          uploadId: el.uploadId ?? null,
         })),
       );
     }

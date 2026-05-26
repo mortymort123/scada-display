@@ -74,6 +74,8 @@ export async function POST(req: Request): Promise<Response> {
         slug,
         description: description ?? null,
         displayGroup: displayGroup ?? null,
+        diagramWidth: 1920,
+        diagramHeight: 1080,
         createdBy: session.user.id,
         updatedBy: session.user.id,
       })

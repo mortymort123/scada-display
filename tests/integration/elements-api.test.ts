@@ -52,6 +52,14 @@ const ELEMENT = {
   zIndex: 1, label: 'Tank', style: { fill: '#eee' },
 };
 
+const IMAGE_ELEMENT = {
+  id: '55555555-5555-5555-5555-555555555555',
+  elementType: 'image',
+  x: 0, y: 0, width: 100, height: 100,
+  zIndex: 1, label: null, style: { format: 'svg' },
+  uploadId: null,
+};
+
 const CONNECTOR = {
   id: '22222222-2222-2222-2222-222222222222',
   sourceId: '11111111-1111-1111-1111-111111111111',
@@ -125,6 +133,16 @@ describe('PUT /api/displays/:id/elements', () => {
     vi.mocked(auth).mockResolvedValueOnce(null as any);
     const res = await PUT(putReq('any', { elements: [], connectors: [] }), ctx('any'));
     expect(res.status).toBe(401);
+  });
+
+  it('accepts image element with uploadId null', async () => {
+    const userId = await seedUser();
+    const displayId = await seedDisplay(userId);
+    await PUT(putReq(displayId, { elements: [IMAGE_ELEMENT], connectors: [] }), ctx(displayId));
+    const getRes = await GET(new Request('http://localhost') as any, ctx(displayId));
+    const body = await getRes.json();
+    expect(body.elements[0].elementType).toBe('image');
+    expect(body.elements[0].uploadId).toBeNull();
   });
 });
 

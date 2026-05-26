@@ -13,6 +13,8 @@ const UpdateBody = z.object({
   displayGroup: z.string().max(255).optional(),
   sortOrder: z.number().int().optional(),
   slug: z.string().regex(/^[a-z0-9-]+$/).optional(),
+  canvasWidth: z.number().int().min(100).max(10000).optional(),
+  canvasHeight: z.number().int().min(100).max(10000).optional(),
 });
 
 export async function GET(
@@ -69,9 +71,17 @@ export async function PUT(
 
   const db = getDb();
   try {
+    const { canvasWidth, canvasHeight, ...rest } = parsed.data;
+    const updatePayload = {
+      ...rest,
+      ...(canvasWidth !== undefined && { diagramWidth: canvasWidth }),
+      ...(canvasHeight !== undefined && { diagramHeight: canvasHeight }),
+      updatedBy: session.user.id,
+      updatedAt: new Date(),
+    };
     const [updated] = await db
       .update(displays)
-      .set({ ...parsed.data, updatedBy: session.user.id, updatedAt: new Date() })
+      .set(updatePayload)
       .where(eq(displays.id, id))
       .returning();
     if (!updated) return Response.json({ error: 'not_found' }, { status: 404 });
