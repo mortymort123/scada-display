@@ -19,25 +19,25 @@ import '@xyflow/react/dist/style.css';
 import { v4 as uuid } from 'uuid';
 import { BackgroundNode, type BackgroundNodeData } from './nodes/BackgroundNode';
 import { ShapeNode } from './nodes/ShapeNode';
+import { ImageNode } from './nodes/ImageNode';
 import { EditorToolbar, type ActiveTool } from './EditorToolbar';
 import { PropertyPanel } from './PropertyPanel';
+import { DisplaySettingsPanel } from './DisplaySettingsPanel';
 import { useCanvasSave } from './useCanvasSave';
 import { dbElementToNode, dbConnectorToEdge, type ElementNodeData } from '@/lib/canvas/db-to-flow';
 import { SHAPE_TYPES, type ShapeType } from '@/lib/canvas/shape-paths';
 import type { DisplayElement, DisplayConnector } from '@/lib/db/schema';
 import { useRouter } from 'next/navigation';
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
-const nodeTypes = { background: BackgroundNode, shape: ShapeNode };
+const nodeTypes = { background: BackgroundNode, shape: ShapeNode, image: ImageNode };
 const BACKGROUND_NODE_ID = '__background__';
 
 interface DiagramCanvasProps {
   displayId: string;
   displayName: string;
-  diagramWidth: number;
-  diagramHeight: number;
-  svgContent: string | null;
-  baseLayerId: string | null;
+  displayDescription: string;
+  canvasWidth: number;
+  canvasHeight: number;
   userRole: string;
   editMode: boolean;
   onToggleEdit: () => void;
@@ -46,10 +46,9 @@ interface DiagramCanvasProps {
 function DiagramCanvasInner({
   displayId,
   displayName,
-  diagramWidth,
-  diagramHeight,
-  svgContent,
-  baseLayerId,
+  displayDescription,
+  canvasWidth,
+  canvasHeight,
   userRole,
   editMode,
   onToggleEdit,
@@ -60,28 +59,15 @@ function DiagramCanvasInner({
   const [activeTool, setActiveTool] = useState<ActiveTool>('select');
   const [selectedNode, setSelectedNode] = useState<Node<ElementNodeData> | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<Edge | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<'idle' | 'uploading' | 'error'>('idle');
+
+  const [localName, setLocalName] = useState(displayName);
+  const [localDesc, setLocalDesc] = useState(displayDescription);
+  const [localCanvasWidth, setLocalCanvasWidth] = useState(canvasWidth);
+  const [localCanvasHeight, setLocalCanvasHeight] = useState(canvasHeight);
 
   const router = useRouter();
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-
-  async function handleDelete() {
-    setDeleting(true);
-    setDeleteError(null);
-    try {
-      const res = await fetch(`/api/displays/${displayId}`, { method: 'DELETE' });
-      if (res.status === 204 || res.status === 404) {
-        router.push('/displays');
-        return;
-      }
-      setDeleteError('Failed to delete display — please try again');
-    } catch {
-      setDeleteError('Failed to delete display — please try again');
-    } finally {
-      setDeleting(false);
-    }
-  }
 
   const drawingRef = useRef<{
     isDrawing: boolean;
@@ -93,20 +79,15 @@ function DiagramCanvasInner({
   const globalMouseUpRef = useRef<((e: MouseEvent) => void) | null>(null);
 
   const { screenToFlowPosition } = useReactFlow();
-  const { saveStatus, scheduleSave } = useCanvasSave(displayId, diagramWidth, diagramHeight);
+  const { saveStatus, scheduleSave } = useCanvasSave(displayId, localCanvasWidth, localCanvasHeight);
   const hasLoadedRef = useRef(false);
-  const svgContentRef = useRef(svgContent);
-  svgContentRef.current = svgContent;
-  const baseLayerIdRef = useRef(baseLayerId);
-  baseLayerIdRef.current = baseLayerId;
 
-  // Load elements on mount
   useEffect(() => {
     const bgNode: Node<BackgroundNodeData> = {
       id: BACKGROUND_NODE_ID,
       type: 'background',
       position: { x: 0, y: 0 },
-      data: { svgContent, layerId: baseLayerId, diagramWidth, diagramHeight },
+      data: { canvasWidth: localCanvasWidth, canvasHeight: localCanvasHeight },
       zIndex: 0,
       draggable: false,
       selectable: false,
@@ -118,42 +99,34 @@ function DiagramCanvasInner({
         return r.json() as Promise<{ elements: DisplayElement[]; connectors: DisplayConnector[] }>;
       })
       .then(({ elements, connectors }) => {
-        const latestBgNode: Node<BackgroundNodeData> = {
-          ...bgNode,
-          data: { svgContent: svgContentRef.current, layerId: baseLayerIdRef.current, diagramWidth, diagramHeight },
-        };
-        const shapeNodes = elements.map((el) =>
-          dbElementToNode(el, diagramWidth, diagramHeight, displayId),
+        const elementNodes = elements.map((el) =>
+          dbElementToNode(el, localCanvasWidth, localCanvasHeight, displayId),
         );
-        setNodes([latestBgNode, ...shapeNodes]);
+        setNodes([bgNode, ...elementNodes]);
         setEdges(connectors.map((c) => dbConnectorToEdge(c)));
         hasLoadedRef.current = true;
       })
       .catch((err) => {
         console.error('[DiagramCanvas] failed to load elements:', err);
-        // Still show the background diagram even if elements fail to load
         setNodes([bgNode]);
         hasLoadedRef.current = true;
       });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [displayId]);
 
-  // Sync background node data when SVG content or dimensions change after initial load
   useEffect(() => {
     setNodes((nds) =>
       nds.map((n) =>
         n.id === BACKGROUND_NODE_ID
-          ? { ...n, data: { svgContent, layerId: baseLayerId, diagramWidth, diagramHeight } }
+          ? { ...n, data: { canvasWidth: localCanvasWidth, canvasHeight: localCanvasHeight } }
           : n,
       ),
     );
-  }, [svgContent, baseLayerId, diagramWidth, diagramHeight, setNodes]);
+  }, [localCanvasWidth, localCanvasHeight, setNodes]);
 
-  // Auto-save on any nodes/edges change after initial load (debounced, edit mode only)
   useEffect(() => {
     if (!editMode || !hasLoadedRef.current) return;
     scheduleSave(nodes, edges);
-  // scheduleSave is stable (useCallback); nodes/edges are the triggers
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodes, edges, editMode]);
 
@@ -192,7 +165,6 @@ function DiagramCanvasInner({
     [activeTool, setEdges],
   );
 
-  // Keyboard delete for selected elements
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -211,20 +183,12 @@ function DiagramCanvasInner({
     return () => window.removeEventListener('keydown', onKey);
   }, [selectedNode, selectedEdge, setNodes, setEdges]);
 
-  // Shape placement — mousedown on pane starts a draw
   const onPaneMouseDown = useCallback(
     (e: React.MouseEvent) => {
       if (!editMode || !SHAPE_TYPES.includes(activeTool as ShapeType)) return;
       const pos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
       const ghostId = uuid();
-      drawingRef.current = {
-        isDrawing: true,
-        startX: pos.x,
-        startY: pos.y,
-        shapeType: activeTool as ShapeType,
-        ghostId,
-      };
-      // Fallback: clean up ghost if mouse is released outside the canvas wrapper
+      drawingRef.current = { isDrawing: true, startX: pos.x, startY: pos.y, shapeType: activeTool as ShapeType, ghostId };
       const cleanup = () => {
         if (drawingRef.current?.ghostId === ghostId) {
           setNodes((ns) => ns.filter((n) => n.id !== ghostId));
@@ -235,17 +199,12 @@ function DiagramCanvasInner({
       };
       globalMouseUpRef.current = cleanup;
       window.addEventListener('mouseup', cleanup, { once: true });
-      const ghostNode: Node<ElementNodeData> = {
-        id: ghostId,
-        type: 'shape',
+      setNodes((ns) => [...ns, {
+        id: ghostId, type: 'shape',
         position: { x: pos.x, y: pos.y },
         data: { label: null, style: { fill: '#dbeafe', stroke: '#3B82F6', opacity: 0.7 }, shapeType: activeTool as ShapeType },
-        zIndex: 99,
-        style: { width: 0, height: 0 },
-        draggable: false,
-        selectable: false,
-      };
-      setNodes((ns) => [...ns, ghostNode]);
+        zIndex: 99, style: { width: 0, height: 0 }, draggable: false, selectable: false,
+      }]);
     },
     [editMode, activeTool, screenToFlowPosition, setNodes],
   );
@@ -259,13 +218,9 @@ function DiagramCanvasInner({
       const y = Math.min(startY, pos.y);
       const w = Math.abs(pos.x - startX);
       const h = Math.abs(pos.y - startY);
-      setNodes((ns) =>
-        ns.map((n) =>
-          n.id === ghostId
-            ? { ...n, position: { x, y }, style: { ...n.style, width: w, height: h } }
-            : n,
-        ),
-      );
+      setNodes((ns) => ns.map((n) =>
+        n.id === ghostId ? { ...n, position: { x, y }, style: { ...n.style, width: w, height: h } } : n,
+      ));
     },
     [screenToFlowPosition, setNodes],
   );
@@ -275,33 +230,21 @@ function DiagramCanvasInner({
       if (!drawingRef.current?.isDrawing) return;
       const { startX, startY, shapeType, ghostId } = drawingRef.current;
       drawingRef.current = null;
-      // Cancel the global fallback since we handled it here
       if (globalMouseUpRef.current) {
         window.removeEventListener('mouseup', globalMouseUpRef.current);
         globalMouseUpRef.current = null;
       }
-
       const pos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
       const x = Math.min(startX, pos.x);
       const y = Math.min(startY, pos.y);
       const w = Math.abs(pos.x - startX);
       const h = Math.abs(pos.y - startY);
-
-      if (w < 10 || h < 10) {
-        setNodes((ns) => ns.filter((n) => n.id !== ghostId));
-        return;
-      }
-
+      if (w < 10 || h < 10) { setNodes((ns) => ns.filter((n) => n.id !== ghostId)); return; }
       const finalId = uuid();
       const newNode: Node<ElementNodeData> = {
-        id: finalId,
-        type: 'shape',
+        id: finalId, type: 'shape',
         position: { x, y },
-        data: {
-          label: null,
-          style: { fill: 'transparent', stroke: '#374151', strokeWidth: 1.5, opacity: 1, fontSize: 12 },
-          shapeType,
-        },
+        data: { label: null, style: { fill: 'transparent', stroke: '#374151', strokeWidth: 1.5, opacity: 1, fontSize: 12 }, shapeType },
         zIndex: 1,
         style: { width: w, height: h },
       };
@@ -311,6 +254,38 @@ function DiagramCanvasInner({
     },
     [screenToFlowPosition, setNodes],
   );
+
+  async function handleImagePicked(file: File) {
+    setUploadStatus('uploading');
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const res = await fetch(`/api/displays/${displayId}/uploads`, { method: 'POST', body: form });
+      if (!res.ok) { setUploadStatus('error'); return; }
+      const { uploadId, format, width: nativeW, height: nativeH } = await res.json() as {
+        uploadId: string; format: string; width: number | null; height: number | null;
+      };
+
+      const nW = nativeW ?? 800;
+      const nH = nativeH ?? 600;
+      const scale = Math.min(1, localCanvasWidth / nW, localCanvasHeight / nH);
+      const scaledW = Math.round(nW * scale);
+      const scaledH = Math.round(nH * scale);
+      const x = (localCanvasWidth - scaledW) / 2;
+      const y = (localCanvasHeight - scaledH) / 2;
+
+      setNodes((ns) => [...ns, {
+        id: uuid(), type: 'image',
+        position: { x, y },
+        data: { uploadId, format, displayId },
+        zIndex: 1,
+        style: { width: scaledW, height: scaledH },
+      }]);
+      setUploadStatus('idle');
+    } catch {
+      setUploadStatus('error');
+    }
+  }
 
   const canvasStyle: React.CSSProperties =
     editMode && SHAPE_TYPES.includes(activeTool as ShapeType)
@@ -322,14 +297,16 @@ function DiagramCanvasInner({
   return (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 items-center gap-2 border-b bg-white px-3 py-2">
-        <span className="font-medium text-sm">{displayName}</span>
+        <span className="font-medium text-sm">{localName}</span>
         <div className="ml-auto flex items-center gap-2">
-          {userRole === 'admin' && (
+          {isDesigner && (
             <button
-              onClick={() => { setConfirmOpen(true); setDeleteError(null); }}
-              className="rounded px-2 py-1 text-xs font-medium transition-colors bg-red-50 text-red-700 hover:bg-red-100"
+              onClick={() => setSettingsOpen((o) => !o)}
+              className={`rounded px-2 py-1 text-xs font-medium transition-colors ${
+                settingsOpen ? 'bg-gray-200 text-gray-900' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+              }`}
             >
-              Delete display
+              ⚙ Settings
             </button>
           )}
           {isDesigner && (
@@ -377,30 +354,44 @@ function DiagramCanvasInner({
 
         {editMode && isDesigner && (
           /* eslint-disable-next-line jsx-a11y/no-static-element-interactions */
-          <div onMouseDown={(e) => e.stopPropagation()} onMouseMove={(e) => e.stopPropagation()} onMouseUp={(e) => e.stopPropagation()}>
+          <div
+            onMouseDown={(e) => e.stopPropagation()}
+            onMouseMove={(e) => e.stopPropagation()}
+            onMouseUp={(e) => e.stopPropagation()}
+          >
             <EditorToolbar
               activeTool={activeTool}
               onToolChange={setActiveTool}
               saveStatus={saveStatus}
+              uploadStatus={uploadStatus}
+              onImagePicked={handleImagePicked}
             />
-            <PropertyPanel
-              selectedNode={selectedNode}
-              selectedEdge={selectedEdge}
-            />
+            {!settingsOpen && (
+              <PropertyPanel selectedNode={selectedNode} selectedEdge={selectedEdge} />
+            )}
           </div>
         )}
+
+        {settingsOpen && isDesigner && (
+          <DisplaySettingsPanel
+            displayId={displayId}
+            displayName={localName}
+            description={localDesc}
+            canvasWidth={localCanvasWidth}
+            canvasHeight={localCanvasHeight}
+            userRole={userRole}
+            onClose={() => setSettingsOpen(false)}
+            onSaved={({ name, description, canvasWidth, canvasHeight }) => {
+              setLocalName(name);
+              setLocalDesc(description);
+              setLocalCanvasWidth(canvasWidth);
+              setLocalCanvasHeight(canvasHeight);
+              setSettingsOpen(false);
+            }}
+            onDeleted={() => router.push('/displays')}
+          />
+        )}
       </div>
-      {confirmOpen && (
-        <ConfirmDialog
-          title="Delete display?"
-          message={`This will permanently delete "${displayName}" and all its layers, shapes, and connectors. This cannot be undone.`}
-          confirmLabel="Delete"
-          onConfirm={handleDelete}
-          onCancel={() => { setConfirmOpen(false); setDeleteError(null); }}
-          pending={deleting}
-          errorMessage={deleteError ?? undefined}
-        />
-      )}
     </div>
   );
 }

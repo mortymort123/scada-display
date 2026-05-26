@@ -9,18 +9,16 @@ const DEBOUNCE_MS = 1000;
 
 export function useCanvasSave(
   displayId: string,
-  diagramWidth: number,
-  diagramHeight: number,
+  canvasWidth: number,
+  canvasHeight: number,
 ) {
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const save = useCallback(
     async (nodes: Node[], edges: Edge[]) => {
-      const shapeNodes = nodes.filter((n) => n.id !== BACKGROUND_NODE_ID);
-      const elements = shapeNodes.map((n) =>
-        nodeToDbElement(n, diagramWidth, diagramHeight),
-      );
+      const elementNodes = nodes.filter((n) => n.id !== BACKGROUND_NODE_ID);
+      const elements = elementNodes.map((n) => nodeToDbElement(n, canvasWidth, canvasHeight));
       const connectors = edges.map((e) => edgeToDbConnector(e));
 
       setSaveStatus('saving');
@@ -35,7 +33,7 @@ export function useCanvasSave(
         setSaveStatus('error');
       }
     },
-    [displayId, diagramWidth, diagramHeight],
+    [displayId, canvasWidth, canvasHeight],
   );
 
   const scheduleSave = useCallback(
@@ -46,11 +44,8 @@ export function useCanvasSave(
     [save],
   );
 
-  // Clear pending timer on unmount
   useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
+    return () => { if (timerRef.current) clearTimeout(timerRef.current); };
   }, []);
 
   return { saveStatus, scheduleSave };

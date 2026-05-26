@@ -11,6 +11,7 @@ interface DisplayData {
   id: string;
   name: string;
   slug: string;
+  description: string | null;
   diagramWidth: number | null;
   diagramHeight: number | null;
   status: string;
@@ -24,7 +25,6 @@ interface Props {
 
 export default function DisplayViewer({ slug, userRole }: Props) {
   const [display, setDisplay] = useState<DisplayData | null>(null);
-  const [svgContent, setSvgContent] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editMode, setEditMode] = useState(false);
 
@@ -35,12 +35,6 @@ export default function DisplayViewer({ slug, userRole }: Props) {
         if (!res.ok) { setError('Failed to load display'); return; }
         const data: DisplayData = await res.json();
         setDisplay(data);
-
-        const svgLayer = data.layers.find((l) => l.diagramFormat === 'svg');
-        if (svgLayer) {
-          const svgRes = await fetch(`/api/uploads/${svgLayer.id}`);
-          if (svgRes.ok) setSvgContent(await svgRes.text());
-        }
       })
       .catch(() => setError('Network error'));
   }, [slug]);
@@ -72,10 +66,9 @@ export default function DisplayViewer({ slug, userRole }: Props) {
     <DiagramCanvas
       displayId={display.id}
       displayName={display.name}
-      diagramWidth={canvasW}
-      diagramHeight={canvasH}
-      svgContent={svgContent}
-      baseLayerId={baseLayer.id}
+      displayDescription={display.description ?? ''}
+      canvasWidth={canvasW}
+      canvasHeight={canvasH}
       userRole={userRole}
       editMode={editMode}
       onToggleEdit={() => setEditMode((e) => !e)}
