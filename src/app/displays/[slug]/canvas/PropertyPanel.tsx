@@ -87,75 +87,79 @@ export function PropertyPanel({ selectedNode, selectedEdge }: PropertyPanelProps
   return (
     <div className="absolute right-3 top-3 z-50 w-56 rounded-lg border bg-white shadow-lg p-3 text-xs space-y-3">
       <h3 className="font-semibold text-gray-700 text-sm">
-        {selectedNode ? 'Shape' : 'Connector'}
+        {selectedNode?.type === 'image' ? 'Image' : selectedNode ? 'Shape' : 'Connector'}
       </h3>
 
       {selectedNode && (
         <>
-          <Field label="Label">
-            <input
-              type="text"
-              value={(selectedNode.data as ElementNodeData).label ?? ''}
-              onChange={(e) => updateNodeData('label', e.target.value)}
-              className="w-full rounded border border-gray-200 px-2 py-1 text-xs"
-            />
-          </Field>
+          {selectedNode.type !== 'image' && (
+            <>
+              <Field label="Label">
+                <input
+                  type="text"
+                  value={(selectedNode.data as ElementNodeData).label ?? ''}
+                  onChange={(e) => updateNodeData('label', e.target.value)}
+                  className="w-full rounded border border-gray-200 px-2 py-1 text-xs"
+                />
+              </Field>
 
-          <Field label="Fill">
-            <div className="flex items-center gap-2">
-              <input
-                type="color"
-                value={fillForColorInput}
-                onChange={(e) => updateNodeStyle('fill', e.target.value)}
-                className="w-7 h-7 cursor-pointer rounded border border-gray-200"
-              />
-              <button
-                onClick={() => updateNodeStyle('fill', 'transparent')}
-                className="text-gray-500 hover:text-gray-700 text-xs"
-              >
-                None
-              </button>
-            </div>
-          </Field>
+              <Field label="Fill">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={fillForColorInput}
+                    onChange={(e) => updateNodeStyle('fill', e.target.value)}
+                    className="w-7 h-7 cursor-pointer rounded border border-gray-200"
+                  />
+                  <button
+                    onClick={() => updateNodeStyle('fill', 'transparent')}
+                    className="text-gray-500 hover:text-gray-700 text-xs"
+                  >
+                    None
+                  </button>
+                </div>
+              </Field>
 
-          <Field label="Stroke">
-            <input
-              type="color"
-              value={(nodeStyle.stroke as string) ?? '#374151'}
-              onChange={(e) => updateNodeStyle('stroke', e.target.value)}
-              className="w-7 h-7 cursor-pointer rounded border border-gray-200"
-            />
-          </Field>
+              <Field label="Stroke">
+                <input
+                  type="color"
+                  value={(nodeStyle.stroke as string) ?? '#374151'}
+                  onChange={(e) => updateNodeStyle('stroke', e.target.value)}
+                  className="w-7 h-7 cursor-pointer rounded border border-gray-200"
+                />
+              </Field>
 
-          <Field label="Stroke width">
-            <input
-              type="number"
-              min={0.5} max={10} step={0.5}
-              value={(nodeStyle.strokeWidth as number) ?? 1.5}
-              onChange={(e) => updateNodeStyle('strokeWidth', Number(e.target.value))}
-              className="w-16 rounded border border-gray-200 px-2 py-1 text-xs"
-            />
-          </Field>
+              <Field label="Stroke width">
+                <input
+                  type="number"
+                  min={0.5} max={10} step={0.5}
+                  value={(nodeStyle.strokeWidth as number) ?? 1.5}
+                  onChange={(e) => updateNodeStyle('strokeWidth', Number(e.target.value))}
+                  className="w-16 rounded border border-gray-200 px-2 py-1 text-xs"
+                />
+              </Field>
 
-          <Field label="Opacity">
-            <input
-              type="range"
-              min={0} max={1} step={0.05}
-              value={(nodeStyle.opacity as number) ?? 1}
-              onChange={(e) => updateNodeStyle('opacity', Number(e.target.value))}
-              className="w-full"
-            />
-          </Field>
+              <Field label="Opacity">
+                <input
+                  type="range"
+                  min={0} max={1} step={0.05}
+                  value={(nodeStyle.opacity as number) ?? 1}
+                  onChange={(e) => updateNodeStyle('opacity', Number(e.target.value))}
+                  className="w-full"
+                />
+              </Field>
 
-          <Field label="Font size">
-            <input
-              type="number"
-              min={8} max={72} step={1}
-              value={(nodeStyle.fontSize as number) ?? 12}
-              onChange={(e) => updateNodeStyle('fontSize', Number(e.target.value))}
-              className="w-16 rounded border border-gray-200 px-2 py-1 text-xs"
-            />
-          </Field>
+              <Field label="Font size">
+                <input
+                  type="number"
+                  min={8} max={72} step={1}
+                  value={(nodeStyle.fontSize as number) ?? 12}
+                  onChange={(e) => updateNodeStyle('fontSize', Number(e.target.value))}
+                  className="w-16 rounded border border-gray-200 px-2 py-1 text-xs"
+                />
+              </Field>
+            </>
+          )}
 
           <Field label="Z-index">
             <div className="flex items-center gap-1">
