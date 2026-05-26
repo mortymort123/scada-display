@@ -28,6 +28,8 @@
 
 14. ~~**Security for cloud VPS deployment.**~~ Resolved — **design for hostile-network deployment from day one.** HTTPS-only, CSP headers, rate limiting, brute-force protection, VPN or IP allowlisting. See Deep Dive 17.
 
+15. ~~**Canvas library choice.**~~ Resolved — **React Flow (`@xyflow/react` v12).** The original recommendation (DD01) was a DOM-based approach with absolutely-positioned divs over an `<img>` background. During Phase 2 implementation, React Flow was chosen instead: it provides pan/zoom, drag, edge routing, selection, and fit-view for free; custom node types (`BackgroundNode`, `ShapeNode`, `ImageNode`) integrate naturally as React components; and the blank-canvas model (no mandatory background upload) maps cleanly to its node-graph model. Phase 3 tags will be added as a `TagNode` custom type on the same canvas. The `@dnd-kit/core` drag library mentioned in DD01 is not used.
+
 ---
 
 ## Open Questions — Remaining

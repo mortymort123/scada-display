@@ -17,21 +17,24 @@
 
 ---
 
-### Phase 2 — Diagram Upload + Display Canvas (1 week)
+### Phase 2 — Blank Canvas + Display Editor (1 week) ✅ COMPLETE
 
-**Goal:** Designers can upload a diagram (SVG or image) and view it in a zoomable, pannable canvas. Display CRUD works.
+**Goal:** Designers can create displays on a blank canvas, draw shapes, upload images as elements, connect elements with edges, and configure display settings. Display CRUD works.
 
-- Database migration: `displays` table (including `parent_id`, `display_group`, `sort_order`, `nav_links`) and `display_layers` table
-- Diagram upload endpoint (`POST /api/upload/diagram`) — store to local filesystem, return URL
-- Format detection and validation: SVG, PNG, JPEG; max 20MB; extract dimensions for coordinate system
-- **SVG sanitization on upload:** strip `<script>`, `on*` event attributes, `<foreignObject>`, external `xlink:href` references, and `<style>` blocks that could affect the rest of the page — using DOMPurify
-- SVG diagrams rendered inline in the DOM (not as `<img>`) for crisp scaling and future element interactivity
-- Raster images rendered as `<img>` with standard behavior
-- Display CRUD API: create, list, get by slug, update metadata, delete (admin-only)
-- Display list page: card grid with name, thumbnail, last updated
-- Display viewer page: diagram background with CSS `transform` zoom/pan (scroll wheel zoom, click-drag pan, fit-to-screen button)
-- Edit mode toggle (designer+ only) — toolbar button switches between view and edit mode
-- **Deliverable:** Designers can upload SVG or PNG P&ID diagrams, operators can view them full-screen with perfect zoom scaling.
+> **Implementation note:** This phase was redesigned from the original upload-first model. Displays start with a blank canvas (1920×1080 default). Shapes and images are first-class canvas elements, not background layers. `display_layers` was deprecated in favour of `display_elements`, `display_connectors`, and `display_uploads`.
+
+- Database migration: `displays` table (with `diagram_width`/`diagram_height` repurposed as canvas dimensions), `display_uploads`, `display_elements`, `display_connectors` tables
+- React Flow (`@xyflow/react`) used as the canvas engine — provides pan/zoom, node drag, edge drawing, and fit-view for free
+- Three node types: `BackgroundNode` (white canvas boundary, non-interactive), `ShapeNode` (drawn shapes), `ImageNode` (uploaded images)
+- Shape drawing: click-drag on the canvas with a shape tool selected (rect, ellipse, triangle, diamond, etc.) to create shapes
+- Image upload: `POST /api/displays/:id/uploads` — SVG/PNG/JPEG, max 20MB; SVG sanitized via DOMPurify at upload and again at serve time; images placed as `ImageNode` elements centred on the canvas
+- Canvas save: debounced (1 s) `PUT /api/displays/:id/elements` — full-replace transaction for elements + connectors
+- `DisplaySettingsPanel`: edit display name, description, canvas dimensions; admin-only delete with confirmation dialog
+- `PropertyPanel`: z-index controls for image nodes; full shape controls (label, fill, stroke, opacity, font size) for shape nodes
+- `EditorToolbar`: Select (V), Shapes (S), Connector (L), Delete (D), Image (I) tools + save-status indicator
+- Display CRUD API: create (default 1920×1080 canvas), list, get by slug, update metadata (`canvasWidth`/`canvasHeight`), delete (admin-only)
+- Display list page: card grid with name, last updated
+- **Deliverable:** Designers can draw shapes on a blank canvas, import SVG/PNG diagrams as image elements, connect elements with edges, and resize/delete displays. The canvas persists across page loads.
 
 ---
 

@@ -14,9 +14,9 @@ CREATE TABLE scada_app.displays (
     name            VARCHAR(255) NOT NULL,
     slug            VARCHAR(255) UNIQUE NOT NULL,
     description     TEXT,
-    diagram_url     TEXT NOT NULL,          -- Path/URL to uploaded image
-    diagram_width   INT,                    -- Native width for coordinate system
-    diagram_height  INT,                    -- Native height for coordinate system
+    diagram_url     TEXT,                   -- Path/URL to uploaded image (nullable; blank-canvas displays have no background image)
+    diagram_width   INT,                    -- Canvas width in pixels; repurposed as canvas dimensions, default 1920 set on creation
+    diagram_height  INT,                    -- Canvas height in pixels; repurposed as canvas dimensions, default 1080 set on creation
     canvas_config   JSONB DEFAULT '{}',     -- Zoom, pan defaults, grid settings
 
     -- Navigation hierarchy
@@ -58,9 +58,10 @@ CREATE TABLE scada_app.displays (
     updated_at      TIMESTAMPTZ DEFAULT now()
 );
 
--- Diagram layers within a display
--- A display can have one base layer (the floor plan) plus overlay layers
--- (HVAC, electrical, plumbing, fire protection, etc.)
+-- DEPRECATED: display_layers are no longer created by the UI (as of Phase 2 rework).
+-- The blank-canvas model uses display_elements and display_uploads instead.
+-- This table is retained for any existing data; Phase 10 multi-layer design will need reconception.
+-- Left in place but not written by any current UI flow.
 CREATE TABLE scada_app.display_layers (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     display_id      UUID REFERENCES scada_app.displays(id) ON DELETE CASCADE,
@@ -78,6 +79,50 @@ CREATE TABLE scada_app.display_layers (
     color_tint      VARCHAR(7),                 -- Optional hex color tint for the layer (e.g., '#3B82F6')
                     -- Useful for visually distinguishing overlays
     created_at      TIMESTAMPTZ DEFAULT now()
+);
+
+-- Uploaded image files scoped to a display (Phase 2 rework)
+-- Each row tracks one uploaded SVG/PNG/JPEG file. Elements reference uploads by uploadId.
+CREATE TABLE scada_app.display_uploads (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    display_id      UUID REFERENCES scada_app.displays(id) ON DELETE CASCADE,
+    format          VARCHAR(20) NOT NULL,           -- 'svg', 'png', 'jpeg'
+    width           INT,                            -- Native pixel width (null for SVGs without explicit dimensions)
+    height          INT,                            -- Native pixel height (null for SVGs without explicit dimensions)
+    file_path       TEXT NOT NULL,                  -- Absolute path on server filesystem
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Canvas elements: shapes and images placed on the blank canvas (Phase 2 rework)
+-- Replaces the display_layers model for Phase 2. Tags (Phase 3+) will layer on top of these.
+CREATE TABLE scada_app.display_elements (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    display_id      UUID REFERENCES scada_app.displays(id) ON DELETE CASCADE,
+    element_type    VARCHAR(50) NOT NULL,           -- e.g., 'rect', 'ellipse', 'triangle', 'image'
+    x               FLOAT NOT NULL,                 -- Position in canvas-coordinate pixels (not percentage; absolute within canvas)
+    y               FLOAT NOT NULL,
+    width           FLOAT NOT NULL,                 -- Size in canvas-coordinate pixels
+    height          FLOAT NOT NULL,
+    z_index         INT NOT NULL DEFAULT 1,         -- Stacking order; background node uses 0
+    label           TEXT,                           -- Optional text label on the element
+    style           JSONB NOT NULL DEFAULT '{}',    -- Fill, stroke, opacity, font size, etc.
+    upload_id       UUID REFERENCES scada_app.display_uploads(id) ON DELETE SET NULL,
+                    -- Non-null for element_type = 'image'; references the uploaded file
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Canvas connectors: edges between elements (Phase 2 rework)
+CREATE TABLE scada_app.display_connectors (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    display_id      UUID REFERENCES scada_app.displays(id) ON DELETE CASCADE,
+    source_id       UUID REFERENCES scada_app.display_elements(id) ON DELETE CASCADE,
+    target_id       UUID REFERENCES scada_app.display_elements(id) ON DELETE CASCADE,
+    source_handle   VARCHAR(20),                    -- Which handle on the source node (left/right/top/bottom)
+    target_handle   VARCHAR(20),
+    label           TEXT,
+    style           JSONB NOT NULL DEFAULT '{}',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 -- Tags are bound to a specific layer (not just the display)

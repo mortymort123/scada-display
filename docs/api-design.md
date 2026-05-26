@@ -19,11 +19,30 @@ User Management (admin only)
 Displays
   GET    /api/displays                 List all displays .................. viewer+
   POST   /api/displays                 Create a display .................. designer+
+                                        Default canvasWidth=1920, canvasHeight=1080 set on creation.
   GET    /api/displays/:slug           Get display with all tags ......... viewer+
   PUT    /api/displays/:id             Update display metadata ........... designer+
+                                        Accepts canvasWidth / canvasHeight (int, 100–10000) to resize canvas.
   DELETE /api/displays/:id             Delete display .................... admin only
   POST   /api/displays/:id/publish     Publish current draft to viewers .. designer+
   GET    /api/displays/:id/preview     Preview unpublished draft ......... designer+
+
+Canvas Elements (Phase 2 blank-canvas model)
+  GET    /api/displays/:id/elements    Get all elements + connectors ..... viewer+
+                                        Returns { elements: [...], connectors: [...] }
+  PUT    /api/displays/:id/elements    Full-replace save of canvas state . designer+
+                                        Body: { elements: [...], connectors: [...] } (max 500 each)
+                                        Runs in a transaction: delete all, re-insert.
+
+Display Uploads (Phase 2 blank-canvas model)
+  POST   /api/displays/:id/uploads     Upload image for this display ..... designer+
+                                        multipart/form-data, field "file". SVG/PNG/JPEG, max 20 MB.
+                                        SVG is sanitized (DOMPurify) at upload time; re-sanitized at serve time.
+                                        Returns { uploadId, format, width, height }
+  GET    /api/displays/:id/uploads/:uploadId  Serve the uploaded file ... viewer+
+                                        SVGs returned as text/plain (inline-safe, re-sanitized).
+                                        Raster files returned as image/png or image/jpeg.
+  DELETE /api/displays/:id/uploads/:uploadId  Delete upload + file ...... designer+
 
 Display Access Control (admin only)
   GET    /api/displays/:id/access      List access entries for a display
@@ -54,7 +73,7 @@ Element Parameters
   PUT    /api/tags/:id/parameters/:paramId  Update parameter config ........ designer+
   DELETE /api/tags/:id/parameters/:paramId  Remove a parameter ............. designer+
 
-Diagram Upload
+Diagram Upload (DEPRECATED — use POST /api/displays/:id/uploads instead)
   POST   /api/upload/diagram           Upload diagram image .............. designer+
 
 Audit Log (admin only)

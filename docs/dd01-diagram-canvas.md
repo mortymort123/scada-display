@@ -2,63 +2,41 @@
 
 This is the core UI and the piece that makes or breaks the UX.
 
-**Technology choice: HTML5 Canvas (via Konva.js/react-konva) vs. DOM-based (absolutely positioned divs over an `<img>`).**
+**Technology choice: React Flow (`@xyflow/react` v12).**
 
-Recommendation: **DOM-based approach with an `<img>` background and absolutely positioned tag components.** Here's why:
+> **Implementation note (Phase 2):** The original DOM-based approach (absolutely-positioned divs over an `<img>`) was superseded. The implemented canvas uses **React Flow** as the engine. This provides pan/zoom, node dragging, edge drawing, fit-view, and minimap for free, and makes adding shape tools and image elements straightforward via the node-type system.
 
-- Tag count per display is low (10–100). DOM handles this fine with no performance concerns.
-- Tags are interactive React components (hover for details, click to configure). Building these in Canvas means reimplementing form elements, tooltips, and context menus from scratch.
-- CSS handles theming, responsive scaling, and animations natively.
-- Accessibility is better — screen readers can read tag labels.
+**Why React Flow:**
 
-If you later need displays with 500+ tags or heavy vector overlays (animated pipe flows, etc.), you can migrate to Canvas then. Start simple.
+- Pan/zoom, drag, edge routing, and selection are built-in — no reimplementation needed.
+- Custom node types (`ShapeNode`, `ImageNode`, `BackgroundNode`) integrate naturally as React components, preserving CSS theming and accessibility.
+- The blank-canvas model (no mandatory background upload) is a first-class use case.
+- Phase 3 tags will be implemented as additional custom node types layered on the same canvas.
 
-**Implementation sketch:**
+**Node type system (implemented):**
 
-```tsx
-// Simplified — the display viewer component
-function DisplayViewer({ display, tags, liveValues }) {
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const containerRef = useRef(null);
+| Node type | Purpose |
+|-----------|---------|
+| `BackgroundNode` | White canvas boundary (non-draggable, non-selectable, `zIndex: 0`) — visually shows the canvas area |
+| `ShapeNode` | Drawn shapes (rect, ellipse, triangle, diamond, parallelogram, hexagon) — draggable, resizable, has label/fill/stroke/opacity controls in PropertyPanel |
+| `ImageNode` | Uploaded SVG/PNG/JPEG rendered inline or as `<img>` — draggable, resizable via `NodeResizer` |
 
-  return (
-    <div
-      ref={containerRef}
-      className="relative overflow-hidden w-full h-full"
-      style={{ cursor: 'grab' }}
-      // Pan and zoom handlers here
-    >
-      <div style={{
-        transform: `scale(${zoom}) translate(${pan.x}px, ${pan.y}px)`,
-        transformOrigin: '0 0',
-        position: 'relative',
-      }}>
-        {/* Diagram background */}
-        <img
-          src={display.diagramUrl}
-          style={{ width: '100%', display: 'block' }}
-          draggable={false}
-        />
+**Canvas data flow:**
 
-        {/* Tags overlaid at their positions */}
-        {tags.map(tag => (
-          <DataTag
-            key={tag.id}
-            tag={tag}
-            value={liveValues[tag.id]}
-            style={{
-              position: 'absolute',
-              left: `${tag.x}%`,
-              top: `${tag.y}%`,
-              transform: 'translate(-50%, -50%)',
-            }}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
-```
+- On load: `GET /api/displays/:id/elements` → `dbElementToNode()` per element, `dbConnectorToEdge()` per connector
+- On change: 1 s debounced `PUT /api/displays/:id/elements` via `useCanvasSave` → `nodeToDbElement()` per node (skips `__background__`), `edgeToDbConnector()` per edge
+- Image upload: `POST /api/displays/:id/uploads` → returns `{ uploadId, format, width, height }` → new `ImageNode` added to canvas state
 
-**In edit mode,** tags become draggable (use `@dnd-kit/core` or simple pointer events). A sidebar panel shows tag configuration when a tag is selected. Double-click on the diagram to add a new tag at that position.
+**In edit mode (Phase 2 complete):**
+
+- Shape tool: click-drag on pane to draw a ghost node; on mouse-up if size ≥ 10px, replace ghost with a permanent ShapeNode
+- Image tool: triggers file input → upload → `ImageNode` centred on canvas scaled to fit
+- Connector tool: drag between node handles to create edges
+- Delete tool: click any node/edge to remove it; `Backspace`/`Delete` key removes selected node/edge
+- `DisplaySettingsPanel`: name, description, canvas dimensions, admin-only delete
+
+**Phase 3 plan for tags:**
+
+Tags (data-bound values) will be a new `TagNode` custom node type added to the same React Flow canvas. Tag `x`/`y` in the database are stored in canvas-coordinate pixels (not percentages — see note below) so that they render at the correct absolute position regardless of canvas zoom.
+
+> **Coordinate system note:** Unlike the original spec which stored tag positions as 0–100% of diagram dimensions, the Phase 2 canvas uses absolute canvas-coordinate pixels for element positions (`display_elements.x`, `display_elements.y`). This is because React Flow operates in a coordinate space that maps directly to canvas pixels. Phase 3 tag placement should use the same absolute-pixel convention for consistency.
