@@ -77,7 +77,9 @@ Left in place — no columns removed, no data migrated. A `/* DEPRECATED: supers
 
 **`POST /api/displays`** — sets `diagram_width: 1920`, `diagram_height: 1080` on creation.
 
-**`PUT /api/displays/:id`** — gains `canvasWidth` and `canvasHeight` in accepted body (maps to `diagram_width`/`diagram_height`).
+**`PUT /api/displays/:id`** — gains `canvasWidth` and `canvasHeight` in accepted body (maps to `diagram_width`/`diagram_height`). Min 100, max 10000 for both.
+
+**`PUT /api/displays/:id/elements`** — the full-replace save body now includes `upload_id` (UUID or null) in each element object alongside the existing fields.
 
 ### Deprecated (no changes, comment only)
 
@@ -113,7 +115,7 @@ New **Image** button below Delete, shortcut `I`.
 Interaction:
 1. Click → hidden `<input type="file" accept=".svg,.png,.jpg,.jpeg">` triggers
 2. File selected → `POST /api/displays/:id/uploads` → `{ uploadId, format, width, height }`
-3. New `ImageNode` created centered on canvas at native dimensions (capped to canvas size if larger)
+3. New `ImageNode` created centered on canvas at native dimensions; if either dimension exceeds the canvas size, the image is scaled down proportionally (maintaining aspect ratio) to fit within the canvas bounds
 4. Canvas auto-save fires (1s debounce)
 5. Toolbar returns to Select tool
 
@@ -138,7 +140,7 @@ Upload in progress shows `Uploading…` in the toolbar save-status area. Upload 
 
 ### Canvas header
 
-Delete display button removed. Settings button (⚙) added. Visible always; only designer+ can edit.
+Delete display button removed. Settings button (⚙) added. Visible to designer+ only (viewers do not see it).
 
 ```
 [Display name]          [⚙ Settings]  [Edit / Editing]
@@ -146,7 +148,7 @@ Delete display button removed. Settings button (⚙) added. Visible always; only
 
 ### `DisplaySettingsPanel` component
 
-Right-side slide-in panel rendered as a portal. Visible in both view and edit mode.
+Right-side slide-in panel rendered as a portal. Accessible to designer+ only.
 
 **Fields:**
 
@@ -178,7 +180,7 @@ Right-side slide-in panel rendered as a portal. Visible in both view and edit mo
 | SVG sanitization produces empty doc | `400`; `Upload failed — SVG could not be sanitized` in toolbar |
 | Upload network error | `Upload failed — please try again` in toolbar |
 | `GET /api/displays/:id/uploads/:uploadId` 404 | `ImageNode` renders a broken-image placeholder (gray box with icon) |
-| Canvas width/height set to 0 or negative | Validation in `PUT /api/displays/:id`: min 100, max 10000 for both dimensions |
+| Canvas width/height set to 0 or negative | `PUT /api/displays/:id` rejects with `400`; settings panel shows inline error |
 
 ---
 
