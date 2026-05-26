@@ -15,6 +15,7 @@ describe('initial migration', () => {
       'display_connectors',
       'display_elements',
       'display_layers',
+      'display_uploads',
       'displays',
       'sessions',
       'users',
