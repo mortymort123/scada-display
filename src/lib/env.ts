@@ -34,3 +34,8 @@ export function loadEnv(): Env {
 export function env(): Env {
   return cached ?? loadEnv();
 }
+
+/** For test use only — clears the cached env so the next call re-parses process.env. */
+export function _resetEnvCache(): void {
+  cached = null;
+}

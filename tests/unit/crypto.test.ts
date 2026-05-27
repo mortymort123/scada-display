@@ -1,10 +1,17 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { _resetEnvCache } from '@/lib/env';
 
 const ORIG = { ...process.env };
 
 beforeEach(() => {
   process.env = { ...ORIG };
   process.env.DATA_SOURCE_SECRET = Buffer.from('a'.repeat(32)).toString('base64');
+  _resetEnvCache();
+});
+
+afterEach(() => {
+  process.env = { ...ORIG };
+  _resetEnvCache();
 });
 
 describe('encrypt / decrypt', () => {
