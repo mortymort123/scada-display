@@ -16,7 +16,7 @@ function TagNodeInner({ data }: { data: TagNodeData }) {
   let displayValue = '–';
   let borderColor = '#6b7280';
 
-  if (data.liveValue !== undefined) {
+  if (data.liveValue != null) {
     const num = Number(data.liveValue);
     if (Number.isNaN(num)) {
       displayValue = 'ERR';

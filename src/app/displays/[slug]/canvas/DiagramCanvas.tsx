@@ -103,15 +103,15 @@ function DiagramCanvasInner({
         return r.json() as Promise<{ elements: DisplayElement[]; connectors: DisplayConnector[] }>;
       }),
       fetch(`/api/displays/${displayId}/tags`).then((r) => {
-        if (!r.ok) return { tags: [] as TagRow[] };
-        return r.json() as Promise<{ tags: TagRow[] }>;
-      }).catch(() => ({ tags: [] as TagRow[] })),
+        if (!r.ok) return [] as TagRow[];
+        return r.json() as Promise<TagRow[]>;
+      }).catch(() => [] as TagRow[]),
     ])
-      .then(([{ elements, connectors }, { tags }]) => {
+      .then(([{ elements, connectors }, tagRows]) => {
         const elementNodes = elements.map((el) =>
           dbElementToNode(el, localCanvasWidth, localCanvasHeight, displayId),
         );
-        const tagNodes = tags.map((tag) =>
+        const tagNodes = tagRows.map((tag) =>
           dbTagToNode(tag, localCanvasWidth, localCanvasHeight),
         );
         setNodes([bgNode, ...elementNodes, ...tagNodes]);
@@ -267,18 +267,21 @@ function DiagramCanvasInner({
     [screenToFlowPosition, setNodes],
   );
 
-  async function placeTag(xPct: number, yPct: number) {
-    try {
-      const res = await fetch(`/api/displays/${displayId}/tags`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ label: 'New Tag', x: xPct, y: yPct }),
-      });
-      if (!res.ok) return;
-      const tag: TagRow & { binding: null } = await res.json();
-      setNodes((nds) => [...nds, dbTagToNode(tag, localCanvasWidth, localCanvasHeight)]);
-    } catch { /* silent */ }
-  }
+  const placeTag = useCallback(
+    async (xPct: number, yPct: number) => {
+      try {
+        const res = await fetch(`/api/displays/${displayId}/tags`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ label: 'New Tag', x: xPct, y: yPct }),
+        });
+        if (!res.ok) return;
+        const tag: TagRow & { binding: null } = await res.json();
+        setNodes((nds) => [...nds, dbTagToNode(tag, localCanvasWidth, localCanvasHeight)]);
+      } catch { /* silent */ }
+    },
+    [displayId, localCanvasWidth, localCanvasHeight, setNodes],
+  );
 
   const onNodeDragStop: OnNodeDrag = useCallback(
     async (_: React.MouseEvent, node: Node) => {
@@ -311,8 +314,7 @@ function DiagramCanvasInner({
         setActiveTool('select');
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activeTool, editMode, screenToFlowPosition, localCanvasWidth, localCanvasHeight],
+    [activeTool, editMode, screenToFlowPosition, localCanvasWidth, localCanvasHeight, placeTag],
   );
 
   async function handleImagePicked(file: File) {
@@ -356,7 +358,7 @@ function DiagramCanvasInner({
       setNodes((nds) =>
         nds.map((n) => {
           if (n.type !== 'tag') return n;
-          const u = updates.find((u) => u.tagId === n.id);
+          const u = updates.find((upd) => upd.tagId === n.id);
           if (!u) return n;
           return { ...n, data: { ...n.data, liveValue: u.value, quality: u.quality } };
         }),
