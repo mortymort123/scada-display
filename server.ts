@@ -66,6 +66,17 @@ async function main() {
     const role = (socket.data as { userId: string; role: string }).role;
     logger.debug({ sid: socket.id, userId }, 'socket connected');
 
+    function cleanupDisplay(displayId: string) {
+      // Only stop polling if room is empty after this socket leaves
+      const remaining = io.sockets.adapter.rooms.get(displayId)?.size ?? 0;
+      if (remaining === 0) {
+        poller.stopForDisplay(displayId);
+        for (const [tagId, did] of tagToDisplay) {
+          if (did === displayId) tagToDisplay.delete(tagId);
+        }
+      }
+    }
+
     socket.on('subscribe', async ({ displayId }: { displayId: string }) => {
       if (!displayId) return;
 
@@ -77,13 +88,14 @@ async function main() {
         // TODO(DD15/Phase 13): display_access ACL check goes here once the
         // display_access table is introduced. For now, any authenticated user
         // (enforced by io.use middleware) can subscribe to any display.
-        void role; // silence unused-var lint until ACL block is added
+        void role;
       } catch (err) {
         logger.error({ err }, 'ACL check failed');
         return;
       }
 
       socket.join(displayId);
+      (socket.data as { subscribedDisplayId?: string }).subscribedDisplayId = displayId;
       logger.debug({ sid: socket.id, displayId }, 'subscribed');
 
       try {
@@ -97,19 +109,29 @@ async function main() {
         }
       } catch (err) {
         logger.error({ err, displayId }, 'subscribe failed');
+        socket.emit('error', { message: 'subscribe failed' });
       }
     });
 
     socket.on('unsubscribe', ({ displayId }: { displayId: string }) => {
+      // Only process if this socket is actually in the room
+      if (!socket.rooms.has(displayId)) return;
       socket.leave(displayId);
-      poller.stopForDisplay(displayId);
-      for (const [tagId, did] of tagToDisplay) {
-        if (did === displayId) tagToDisplay.delete(tagId);
-      }
+      (socket.data as { subscribedDisplayId?: string }).subscribedDisplayId = undefined;
+      cleanupDisplay(displayId);
       logger.debug({ sid: socket.id, displayId }, 'unsubscribed');
     });
 
     socket.on('disconnect', () => {
+      const displayId = (socket.data as { subscribedDisplayId?: string }).subscribedDisplayId;
+      if (displayId) {
+        // socket.leave is called automatically by Socket.io on disconnect,
+        // but rooms.get() may still include this socket at this point.
+        // Use the 'disconnecting' event instead for accurate room size.
+        // Since we're in 'disconnect', the socket has already left all rooms,
+        // so rooms.get(displayId)?.size correctly reflects remaining clients.
+        cleanupDisplay(displayId);
+      }
       logger.debug({ sid: socket.id }, 'socket disconnected');
     });
   });
