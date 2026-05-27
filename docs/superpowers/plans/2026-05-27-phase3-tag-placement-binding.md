@@ -561,7 +561,14 @@ export class DataSourceManager {
     };
   }
 
-  private buildPool(config: ReturnType<typeof this.loadConfig> extends Promise<infer T> ? T : never) {
+  private buildPool(config: {
+    host: string;
+    port: number;
+    database: string;
+    user: string;
+    password: string;
+    ssl: boolean | { rejectUnauthorized: boolean };
+  }) {
     return new Pool({ ...config, max: 5, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 5_000 });
   }
 
