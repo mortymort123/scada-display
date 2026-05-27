@@ -42,4 +42,21 @@ describe('loadEnv', () => {
     expect(env.PORT).toBe(4000);
     expect(env.LOG_LEVEL).toBe('info');
   });
+
+  it('throws when DATA_SOURCE_SECRET is missing', () => {
+    process.env.DATABASE_URL = 'postgres://u:p@h:5432/d';
+    process.env.NEXTAUTH_SECRET = 'a'.repeat(48);
+    process.env.NEXTAUTH_URL = 'http://localhost:3000';
+    delete process.env.DATA_SOURCE_SECRET;
+    expect(() => loadEnv()).toThrow(/DATA_SOURCE_SECRET/);
+  });
+
+  it('throws when DATA_SOURCE_SECRET decodes to fewer than 32 bytes', () => {
+    process.env.DATABASE_URL = 'postgres://u:p@h:5432/d';
+    process.env.NEXTAUTH_SECRET = 'a'.repeat(48);
+    process.env.NEXTAUTH_URL = 'http://localhost:3000';
+    // 10 bytes base64-encoded
+    process.env.DATA_SOURCE_SECRET = Buffer.from('a'.repeat(10)).toString('base64');
+    expect(() => loadEnv()).toThrow(/DATA_SOURCE_SECRET/);
+  });
 });

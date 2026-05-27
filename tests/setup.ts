@@ -9,6 +9,9 @@ process.env.DATABASE_URL =
 process.env.NEXTAUTH_SECRET = process.env.NEXTAUTH_SECRET ?? 'a'.repeat(48);
 process.env.NEXTAUTH_URL = process.env.NEXTAUTH_URL ?? 'http://localhost:3000';
 process.env.LOG_LEVEL = process.env.LOG_LEVEL ?? 'error';
+process.env.DATA_SOURCE_SECRET =
+  process.env.DATA_SOURCE_SECRET ??
+  Buffer.from('a'.repeat(32)).toString('base64');
 
 beforeAll(async () => {
   const { pool } = await startTestDb();
