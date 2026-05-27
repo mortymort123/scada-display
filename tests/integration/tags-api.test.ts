@@ -184,6 +184,62 @@ describe('POST /api/tags/:id/test', () => {
   });
 });
 
+describe('PUT /api/tags/:id/binding — upsert', () => {
+  beforeEach(() => startTestDb());
+
+  it('replaces existing binding on second PUT (no duplicate rows)', async () => {
+    const uid = await seedDesigner();
+    const did = await seedDisplay(uid);
+    const dsId = await seedDataSource();
+    const created = await (await POST(req('POST', TAG_BODY), { params: Promise.resolve({ id: did }) })).json();
+    const ctx = { params: Promise.resolve({ id: created.id }) };
+    const bindingBase = {
+      dataSourceId: dsId,
+      queryBuilder: { table: 'sr', valueColumn: 'v', timeColumn: 'ts', filterColumn: 'sid', filterValue: 'T1' },
+      pollInterval: 5,
+    };
+    await PUT_BINDING(req('PUT', bindingBase), ctx);
+    const res2 = await PUT_BINDING(req('PUT', { ...bindingBase, pollInterval: 10 }), ctx);
+    expect(res2.status).toBe(200);
+    const body = await res2.json();
+    expect(body.pollInterval).toBe(10);
+    // Verify only one binding row exists
+    const { pool } = await startTestDb();
+    const { rows } = await pool.query<{ count: string }>(
+      `SELECT COUNT(*)::text AS count FROM scada_app.tag_bindings WHERE tag_id = $1`,
+      [created.id],
+    );
+    expect(rows[0].count).toBe('1');
+  });
+});
+
+describe('404 cases', () => {
+  beforeEach(() => startTestDb());
+
+  it('PUT /api/tags/:id returns 404 for unknown tag', async () => {
+    await seedDesigner();
+    const ctx = { params: Promise.resolve({ id: '00000000-0000-0000-0000-000000000000' }) };
+    const res = await PUT(req('PUT', { label: 'x' }), ctx);
+    expect(res.status).toBe(404);
+  });
+
+  it('DELETE /api/tags/:id returns 404 for unknown tag', async () => {
+    await seedDesigner();
+    const ctx = { params: Promise.resolve({ id: '00000000-0000-0000-0000-000000000000' }) };
+    const res = await DELETE(req('DELETE'), ctx);
+    expect(res.status).toBe(404);
+  });
+
+  it('POST /api/tags/:id/test returns 404 when no binding exists', async () => {
+    const uid = await seedDesigner();
+    const did = await seedDisplay(uid);
+    const created = await (await POST(req('POST', TAG_BODY), { params: Promise.resolve({ id: did }) })).json();
+    const ctx = { params: Promise.resolve({ id: created.id }) };
+    const res = await TEST_BINDING(req('POST'), ctx);
+    expect(res.status).toBe(404);
+  });
+});
+
 describe('GET /api/displays/:id includes tags', () => {
   beforeEach(() => startTestDb());
 

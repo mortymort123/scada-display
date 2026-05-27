@@ -34,6 +34,12 @@ export async function POST(
     filterValue: string;
   };
 
+  // Defense-in-depth: re-validate identifiers before interpolation
+  const IDENT_RE = /^[a-zA-Z_][a-zA-Z0-9_.]*$/;
+  if (![qb.table, qb.valueColumn, qb.timeColumn, qb.filterColumn].every((s) => IDENT_RE.test(s))) {
+    return Response.json({ error: 'invalid_query_config' }, { status: 400 });
+  }
+
   let client: { query: (sql: string, params?: unknown[]) => Promise<{ rows: unknown[] }>; release: () => void } | null = null;
   try {
     const pool = await dataSourceManager.getPool(binding.dataSourceId);
@@ -47,9 +53,8 @@ export async function POST(
     );
     const row = (result.rows as Array<{ value: unknown; ts: unknown }>)[0];
     return Response.json({ value: row?.value ?? null, timestamp: row?.ts ?? null });
-  } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : String(e);
-    return Response.json({ error: message });
+  } catch {
+    return Response.json({ error: 'query_failed' });
   } finally {
     client?.release();
   }

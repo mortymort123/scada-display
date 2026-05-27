@@ -2,17 +2,19 @@ import { z } from 'zod';
 import { eq } from 'drizzle-orm';
 import { auth } from '@/lib/auth';
 import { getDb } from '@/lib/db/client';
-import { tagBindings } from '@/lib/db/schema';
+import { tags, tagBindings } from '@/lib/db/schema';
 import { hasRole } from '@/lib/rbac';
+
+const identifier = z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_.]*$/).min(1).max(128);
 
 const BindingBody = z.object({
   dataSourceId: z.string().uuid(),
   queryBuilder: z.object({
-    table: z.string().min(1),
-    valueColumn: z.string().min(1),
-    timeColumn: z.string().min(1),
-    filterColumn: z.string().min(1),
-    filterValue: z.string().min(1),
+    table: identifier,
+    valueColumn: identifier,
+    timeColumn: identifier,
+    filterColumn: identifier,
+    filterValue: z.string().min(1).max(500),
   }),
   pollInterval: z.number().int().min(1).default(5),
   transform: z.object({ expression: z.string().min(1) }).nullable().optional(),
@@ -44,38 +46,24 @@ export async function PUT(
 
   const db = getDb();
 
-  // Check if binding exists
-  const [existing] = await db
-    .select()
-    .from(tagBindings)
-    .where(eq(tagBindings.tagId, tagId))
-    .limit(1);
+  // Verify the tag exists before upserting the binding
+  const [tagRow] = await db.select({ id: tags.id }).from(tags).where(eq(tags.id, tagId)).limit(1);
+  if (!tagRow) return Response.json({ error: 'not_found' }, { status: 404 });
 
-  if (existing) {
-    // Update existing binding
-    const [updated] = await db
-      .update(tagBindings)
-      .set({
+  // Atomic upsert — no race condition between read and write
+  const [result] = await db
+    .insert(tagBindings)
+    .values({ tagId, ...parsed.data, transform: parsed.data.transform ?? null })
+    .onConflictDoUpdate({
+      target: tagBindings.tagId,
+      set: {
         dataSourceId: parsed.data.dataSourceId,
         queryBuilder: parsed.data.queryBuilder,
         pollInterval: parsed.data.pollInterval,
         transform: parsed.data.transform ?? null,
-      })
-      .where(eq(tagBindings.tagId, tagId))
-      .returning();
-    return Response.json(updated);
-  } else {
-    // Insert new binding
-    const [inserted] = await db
-      .insert(tagBindings)
-      .values({
-        tagId,
-        dataSourceId: parsed.data.dataSourceId,
-        queryBuilder: parsed.data.queryBuilder,
-        pollInterval: parsed.data.pollInterval,
-        transform: parsed.data.transform ?? null,
-      })
-      .returning();
-    return Response.json(inserted);
-  }
+      },
+    })
+    .returning();
+
+  return Response.json(result);
 }
