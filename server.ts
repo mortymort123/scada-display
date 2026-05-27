@@ -3,10 +3,13 @@ import { randomUUID } from 'node:crypto';
 import next from 'next';
 import { Server } from 'socket.io';
 import { getToken } from 'next-auth/jwt';
+import { eq, inArray } from 'drizzle-orm';
 import { loadEnv, env } from './src/lib/env';
 import { logger, withCorrelationId } from './src/lib/logger';
 import { getDb } from './src/lib/db/client';
 import { bootstrapDefaultAdmin } from './src/lib/db/bootstrap';
+import { BatchDbPoller, type TagBindingRow } from './src/lib/batch-db-poller';
+import { tags as tagsTable, tagBindings, displays } from './src/lib/db/schema';
 
 async function main() {
   loadEnv();
@@ -36,9 +39,79 @@ async function main() {
     nextFn();
   });
 
+  const tagToDisplay = new Map<string, string>();
+
+  const poller = new BatchDbPoller((update) => {
+    const displayId = tagToDisplay.get(update.tagId);
+    if (displayId) io.to(displayId).emit('tag_update', update);
+  });
+
+  async function loadBindingsForDisplay(displayId: string): Promise<TagBindingRow[]> {
+    const db = getDb();
+    const tagRows = await db.select({ id: tagsTable.id }).from(tagsTable).where(eq(tagsTable.displayId, displayId));
+    if (!tagRows.length) return [];
+    const tagIds = tagRows.map((t) => t.id);
+    const bindings = await db.select().from(tagBindings).where(inArray(tagBindings.tagId, tagIds));
+    return bindings.map((b) => ({
+      tagId: b.tagId,
+      dataSourceId: b.dataSourceId,
+      queryBuilder: b.queryBuilder as TagBindingRow['queryBuilder'],
+      pollInterval: b.pollInterval,
+      transform: b.transform as { expression: string } | null,
+    }));
+  }
+
   io.on('connection', (socket) => {
-    logger.debug({ sid: socket.id }, 'socket connected');
-    socket.on('disconnect', () => logger.debug({ sid: socket.id }, 'socket disconnected'));
+    const userId = (socket.data as { userId: string; role: string }).userId;
+    const role = (socket.data as { userId: string; role: string }).role;
+    logger.debug({ sid: socket.id, userId }, 'socket connected');
+
+    socket.on('subscribe', async ({ displayId }: { displayId: string }) => {
+      if (!displayId) return;
+
+      try {
+        const db = getDb();
+        const [display] = await db.select({ id: displays.id }).from(displays).where(eq(displays.id, displayId)).limit(1);
+        if (!display) return socket.emit('error', { message: 'display not found' });
+
+        // TODO(DD15/Phase 13): display_access ACL check goes here once the
+        // display_access table is introduced. For now, any authenticated user
+        // (enforced by io.use middleware) can subscribe to any display.
+        void role; // silence unused-var lint until ACL block is added
+      } catch (err) {
+        logger.error({ err }, 'ACL check failed');
+        return;
+      }
+
+      socket.join(displayId);
+      logger.debug({ sid: socket.id, displayId }, 'subscribed');
+
+      try {
+        const bindings = await loadBindingsForDisplay(displayId);
+        if (bindings.length) {
+          await poller.startForDisplay(displayId, bindings);
+          for (const b of bindings) tagToDisplay.set(b.tagId, displayId);
+          const tagIds = bindings.map((b) => b.tagId);
+          const batch = poller.getBatchUpdate(tagIds);
+          if (batch.length) socket.emit('batch_update', { updates: batch });
+        }
+      } catch (err) {
+        logger.error({ err, displayId }, 'subscribe failed');
+      }
+    });
+
+    socket.on('unsubscribe', ({ displayId }: { displayId: string }) => {
+      socket.leave(displayId);
+      poller.stopForDisplay(displayId);
+      for (const [tagId, did] of tagToDisplay) {
+        if (did === displayId) tagToDisplay.delete(tagId);
+      }
+      logger.debug({ sid: socket.id, displayId }, 'unsubscribed');
+    });
+
+    socket.on('disconnect', () => {
+      logger.debug({ sid: socket.id }, 'socket disconnected');
+    });
   });
 
   http.listen(e.PORT, () => logger.info({ port: e.PORT }, 'scada-display listening'));
