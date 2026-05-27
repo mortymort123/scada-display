@@ -115,21 +115,29 @@ Data source passwords are encrypted with **AES-256-GCM** using Node.js `crypto` 
 
 ```ts
 // src/lib/crypto.ts
-const ALGO = 'aes-256-gcm';
-const KEY  = Buffer.from(env().DATA_SOURCE_SECRET, 'base64'); // 32 bytes
+const ALGO = 'aes-256-gcm' as const;
+
+// key() is called at encrypt/decrypt time (not module load) so tests can set
+// DATA_SOURCE_SECRET after module import without a stale cached value.
+function key(): Buffer {
+  return Buffer.from(env().DATA_SOURCE_SECRET, 'base64').subarray(0, 32);
+}
 
 export function encrypt(plaintext: string): string {
-  const iv  = crypto.randomBytes(12);
-  const c   = crypto.createCipheriv(ALGO, KEY, iv);
-  const ct  = Buffer.concat([c.update(plaintext, 'utf8'), c.final()]);
-  return [iv, c.getAuthTag(), ct].map(b => b.toString('base64')).join('.');
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv(ALGO, key(), iv);
+  const ct = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return [iv, tag, ct].map((b) => b.toString('base64')).join('.');
 }
 
 export function decrypt(stored: string): string {
-  const [iv, tag, ct] = stored.split('.').map(s => Buffer.from(s, 'base64'));
-  const d = crypto.createDecipheriv(ALGO, KEY, iv);
-  d.setAuthTag(tag);
-  return Buffer.concat([d.update(ct), d.final()]).toString('utf8');
+  const parts = stored.split('.');
+  if (parts.length !== 3) throw new Error('invalid ciphertext format');
+  const [iv, tag, ct] = parts.map((s) => Buffer.from(s, 'base64'));
+  const decipher = crypto.createDecipheriv(ALGO, key(), iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(ct), decipher.final()]).toString('utf8');
 }
 ```
 
