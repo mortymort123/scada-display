@@ -41,10 +41,11 @@ export class BatchDbPoller {
   constructor(private readonly emit: (update: TagUpdate) => void) {}
 
   async startForDisplay(displayId: string, bindings: TagBindingRow[]): Promise<void> {
+    if (this.displayTags.has(displayId)) this.stopForDisplay(displayId);
     this.displayTags.set(displayId, bindings.map((b) => b.tagId));
 
     for (const b of bindings) {
-      const key = `${b.dataSourceId}:${b.queryBuilder.table}:${b.pollInterval}`;
+      const key = `${b.dataSourceId}:${b.queryBuilder.table}:${b.queryBuilder.filterColumn}:${b.queryBuilder.valueColumn}:${b.queryBuilder.timeColumn}:${b.pollInterval}`;
       if (!this.groups.has(key)) {
         this.groups.set(key, {
           dataSourceId: b.dataSourceId,
@@ -64,10 +65,12 @@ export class BatchDbPoller {
 
     for (const [key, group] of this.groups) {
       if (this.timers.has(key)) continue;
-      await this.pollGroup(key, group);
+      // Set timer first to prevent concurrent entry from re-creating it
       const timer = setInterval(() => this.pollGroup(key, group), group.pollInterval * 1000);
       timer.unref();
       this.timers.set(key, timer);
+      // Then do initial poll (awaited for test compatibility)
+      await this.pollGroup(key, group);
     }
   }
 
@@ -76,7 +79,10 @@ export class BatchDbPoller {
     this.displayTags.delete(displayId);
 
     for (const [key, group] of this.groups) {
-      for (const tagId of tagIds) group.tags.delete(tagId);
+      for (const tagId of tagIds) {
+        group.tags.delete(tagId);
+        this.cache.delete(tagId);
+      }
       if (group.tags.size === 0) {
         this.groups.delete(key);
         const timer = this.timers.get(key);
@@ -128,16 +134,18 @@ export class BatchDbPoller {
             let value: unknown = row.value;
             if (info.transform?.expression && typeof value === 'number') {
               try {
-                value = evaluate(info.transform.expression, { value });
-              } catch {
-                /* use raw value */
-              }
+                const result2 = evaluate(info.transform.expression, { value });
+                if (typeof result2 === 'number' && isFinite(result2)) value = result2;
+              } catch { /* use raw */ }
             }
             const update: TagUpdate = { tagId, value, timestamp: Date.now(), quality: 'good' };
             this.cache.set(tagId, update);
             this.emit(update);
           }
         }
+      } catch (innerErr) {
+        try { await client.query('ROLLBACK'); } catch { /* ignore rollback failure */ }
+        throw innerErr;
       } finally {
         client.release();
       }
