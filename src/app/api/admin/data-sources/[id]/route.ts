@@ -114,6 +114,7 @@ export async function PUT(
     .where(eq(dataSources.id, id))
     .returning();
 
+  if (!updated) return Response.json({ error: 'not_found' }, { status: 404 });
   dataSourceManager.destroyPool(id);
 
   return Response.json(omitPassword(updated));

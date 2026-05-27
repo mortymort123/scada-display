@@ -117,6 +117,17 @@ describe('PUT /api/admin/data-sources/:id', () => {
     const body = await res.json();
     expect(body.name).toBe('Updated Name');
   });
+
+  it('never returns passwordEnc in PUT response', async () => {
+    await seedAdmin();
+    const created = await (await POST(req('POST', VALID_BODY))).json();
+    const ctx = { params: Promise.resolve({ id: created.id }) };
+    const res = await PUT(req('PUT', { name: 'Renamed' }), ctx);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).not.toHaveProperty('passwordEnc');
+    expect(body).not.toHaveProperty('password_enc');
+  });
 });
 
 describe('DELETE /api/admin/data-sources/:id', () => {
@@ -136,6 +147,36 @@ describe('DELETE /api/admin/data-sources/:id', () => {
     const res = await DELETE_ONE(req('DELETE'), ctx);
     expect(res.status).toBe(404);
   });
+
+  it('returns 400 when data source has tag bindings', async () => {
+    await seedAdmin();
+    const created = await (await POST(req('POST', VALID_BODY))).json();
+    // Seed a tag binding directly via SQL
+    const { pool } = await startTestDb();
+    // First we need a display and tag
+    const { rows: [adminRow] } = await pool.query<{ id: string }>(
+      `SELECT id FROM scada_app.users WHERE role = 'admin' LIMIT 1`,
+    );
+    const { rows: [display] } = await pool.query<{ id: string }>(
+      `INSERT INTO scada_app.displays (name, slug, created_by, updated_by, diagram_width, diagram_height)
+       VALUES ('Test', 'test-dsapi-${Math.random().toString(36).slice(2,6)}', $1, $1, 1920, 1080) RETURNING id`,
+      [adminRow.id],
+    );
+    const { rows: [tag] } = await pool.query<{ id: string }>(
+      `INSERT INTO scada_app.tags (display_id, label, x, y) VALUES ($1, 'T', 10, 10) RETURNING id`,
+      [display.id],
+    );
+    await pool.query(
+      `INSERT INTO scada_app.tag_bindings (tag_id, data_source_id, query_builder, poll_interval)
+       VALUES ($1, $2, '{"table":"t","valueColumn":"v","timeColumn":"ts","filterColumn":"f","filterValue":"x"}'::jsonb, 5)`,
+      [tag.id, created.id],
+    );
+    const ctx = { params: Promise.resolve({ id: created.id }) };
+    const res = await DELETE_ONE(req('DELETE'), ctx);
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error).toBe('has_tag_bindings');
+  });
 });
 
 describe('POST /api/admin/data-sources/:id/test', () => {
@@ -148,5 +189,18 @@ describe('POST /api/admin/data-sources/:id/test', () => {
     const res = await TEST_CONN(req('POST'), ctx);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
+  });
+
+  it('returns ok:false with HTTP 200 when connection fails', async () => {
+    await seedAdmin();
+    const created = await (await POST(req('POST', VALID_BODY))).json();
+    const ctx = { params: Promise.resolve({ id: created.id }) };
+    const { dataSourceManager: dsm } = await import('@/lib/data-source-manager');
+    vi.mocked(dsm.testConnection).mockRejectedValueOnce(new Error('connection refused'));
+    const res = await TEST_CONN(req('POST'), ctx);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.ok).toBe(false);
+    expect(body.error).toBe('connection refused');
   });
 });
