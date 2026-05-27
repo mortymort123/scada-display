@@ -1,0 +1,200 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { startTestDb } from '../helpers/db';
+import { hashPassword } from '@/lib/password';
+
+vi.mock('@/lib/auth', () => ({
+  auth: vi.fn().mockResolvedValue({ user: { id: 'will-be-overridden', role: 'designer' } }),
+}));
+vi.mock('@/lib/data-source-manager', () => ({
+  dataSourceManager: {
+    getPool: vi.fn().mockResolvedValue({
+      connect: vi.fn().mockResolvedValue({
+        query: vi.fn()
+          .mockResolvedValueOnce(undefined)  // BEGIN READ ONLY
+          .mockResolvedValueOnce(undefined)  // SET LOCAL statement_timeout
+          .mockResolvedValue({ rows: [{ value: 72.4, ts: new Date('2026-01-01') }] }),
+        release: vi.fn(),
+      }),
+    }),
+  },
+}));
+
+import { auth } from '@/lib/auth';
+import { GET as GET_DISPLAY } from '@/app/api/displays/[id]/route';
+import { GET, POST } from '@/app/api/displays/[id]/tags/route';
+import { PUT, DELETE } from '@/app/api/tags/[id]/route';
+import { PUT as PUT_BINDING } from '@/app/api/tags/[id]/binding/route';
+import { POST as TEST_BINDING } from '@/app/api/tags/[id]/test/route';
+
+async function seedDesigner(role = 'designer') {
+  const { pool } = await startTestDb();
+  const hash = await hashPassword('pw');
+  const u = `user_${Math.random().toString(36).slice(2, 8)}`;
+  const { rows: [user] } = await pool.query<{ id: string }>(
+    `INSERT INTO scada_app.users (username, email, password_hash, role)
+     VALUES ($1, $2, $3, $4) RETURNING id`,
+    [u, `${u}@x.com`, hash, role],
+  );
+  vi.mocked(auth).mockResolvedValue({ user: { id: user.id, role } } as any);
+  return user.id;
+}
+
+async function seedDisplay(userId: string) {
+  const { pool } = await startTestDb();
+  const { rows: [d] } = await pool.query<{ id: string }>(
+    `INSERT INTO scada_app.displays (name, slug, created_by, updated_by, diagram_width, diagram_height)
+     VALUES ('Test', 'test-display-${Math.random().toString(36).slice(2,6)}', $1, $1, 1920, 1080) RETURNING id`,
+    [userId],
+  );
+  return d.id;
+}
+
+async function seedDataSource() {
+  const { pool } = await startTestDb();
+  const { rows: [ds] } = await pool.query<{ id: string }>(
+    `INSERT INTO scada_app.data_sources (name, host, port, database, schema, username, password_enc, ssl_mode)
+     VALUES ('DS', 'h', 5432, 'd', 'public', 'u', 'enc.enc.enc', 'require') RETURNING id`,
+  );
+  return ds.id;
+}
+
+const TAG_BODY = { label: 'Zone Temp', x: 25.0, y: 30.0, unit: '°C', decimalPlaces: 1 };
+
+function req(method: string, body?: unknown) {
+  return new Request('http://localhost', {
+    method,
+    headers: body ? { 'content-type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+}
+
+describe('GET /api/displays/:id/tags', () => {
+  beforeEach(() => startTestDb());
+
+  it('returns empty array when no tags exist', async () => {
+    const uid = await seedDesigner();
+    const did = await seedDisplay(uid);
+    const ctx = { params: Promise.resolve({ id: did }) };
+    const res = await GET(req('GET'), ctx);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual([]);
+  });
+});
+
+describe('POST /api/displays/:id/tags', () => {
+  beforeEach(() => startTestDb());
+
+  it('creates a tag and returns it', async () => {
+    const uid = await seedDesigner();
+    const did = await seedDisplay(uid);
+    const ctx = { params: Promise.resolve({ id: did }) };
+    const res = await POST(req('POST', TAG_BODY), ctx);
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.label).toBe('Zone Temp');
+    expect(body.x).toBeCloseTo(25.0);
+    expect(body.binding).toBeNull();
+  });
+
+  it('returns 403 for viewer', async () => {
+    const uid = await seedDesigner('viewer');
+    const did = await seedDisplay(uid);
+    vi.mocked(auth).mockResolvedValueOnce({ user: { id: uid, role: 'viewer' } } as any);
+    const ctx = { params: Promise.resolve({ id: did }) };
+    const res = await POST(req('POST', TAG_BODY), ctx);
+    expect(res.status).toBe(403);
+  });
+});
+
+describe('PUT /api/tags/:id', () => {
+  beforeEach(() => startTestDb());
+
+  it('updates label and position', async () => {
+    const uid = await seedDesigner();
+    const did = await seedDisplay(uid);
+    const created = await (await POST(req('POST', TAG_BODY), { params: Promise.resolve({ id: did }) })).json();
+    const ctx = { params: Promise.resolve({ id: created.id }) };
+    const res = await PUT(req('PUT', { label: 'Updated', x: 50.0, y: 60.0 }), ctx);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.label).toBe('Updated');
+    expect(body.x).toBeCloseTo(50.0);
+  });
+});
+
+describe('DELETE /api/tags/:id', () => {
+  beforeEach(() => startTestDb());
+
+  it('deletes a tag', async () => {
+    const uid = await seedDesigner();
+    const did = await seedDisplay(uid);
+    const created = await (await POST(req('POST', TAG_BODY), { params: Promise.resolve({ id: did }) })).json();
+    const ctx = { params: Promise.resolve({ id: created.id }) };
+    const res = await DELETE(req('DELETE'), ctx);
+    expect(res.status).toBe(204);
+  });
+});
+
+describe('PUT /api/tags/:id/binding', () => {
+  beforeEach(() => startTestDb());
+
+  it('creates a binding for a tag', async () => {
+    const uid = await seedDesigner();
+    const did = await seedDisplay(uid);
+    const dsId = await seedDataSource();
+    const created = await (await POST(req('POST', TAG_BODY), { params: Promise.resolve({ id: did }) })).json();
+    const ctx = { params: Promise.resolve({ id: created.id }) };
+    const bindingBody = {
+      dataSourceId: dsId,
+      queryBuilder: {
+        table: 'sensor_readings',
+        valueColumn: 'value',
+        timeColumn: 'recorded_at',
+        filterColumn: 'sensor_id',
+        filterValue: 'TEMP-001',
+      },
+      pollInterval: 5,
+    };
+    const res = await PUT_BINDING(req('PUT', bindingBody), ctx);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.dataSourceId).toBe(dsId);
+    expect(body.pollInterval).toBe(5);
+  });
+});
+
+describe('POST /api/tags/:id/test', () => {
+  beforeEach(() => startTestDb());
+
+  it('returns value from mocked data source', async () => {
+    const uid = await seedDesigner();
+    const did = await seedDisplay(uid);
+    const dsId = await seedDataSource();
+    const created = await (await POST(req('POST', TAG_BODY), { params: Promise.resolve({ id: did }) })).json();
+    const tagCtx = { params: Promise.resolve({ id: created.id }) };
+    await PUT_BINDING(req('PUT', {
+      dataSourceId: dsId,
+      queryBuilder: { table: 'sr', valueColumn: 'v', timeColumn: 'ts', filterColumn: 'sid', filterValue: 'T1' },
+      pollInterval: 5,
+    }), tagCtx);
+    const res = await TEST_BINDING(req('POST'), tagCtx);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.value).toBe(72.4);
+  });
+});
+
+describe('GET /api/displays/:id includes tags', () => {
+  beforeEach(() => startTestDb());
+
+  it('includes tags array in display GET response', async () => {
+    const uid = await seedDesigner();
+    const did = await seedDisplay(uid);
+    await POST(req('POST', TAG_BODY), { params: Promise.resolve({ id: did }) });
+    const ctx = { params: Promise.resolve({ id: did }) };
+    const res = await GET_DISPLAY(req('GET'), ctx);
+    const body = await res.json();
+    expect(body.tags).toHaveLength(1);
+    expect(body.tags[0].label).toBe('Zone Temp');
+  });
+});

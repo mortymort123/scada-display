@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { auth } from '@/lib/auth';
 import { getDb } from '@/lib/db/client';
-import { displays, displayLayers } from '@/lib/db/schema';
+import { displays, displayLayers, tags, tagBindings } from '@/lib/db/schema';
 import { hasRole } from '@/lib/rbac';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -42,7 +42,14 @@ export async function GET(
     .where(eq(displayLayers.displayId, display.id))
     .orderBy(displayLayers.layerOrder);
 
-  return Response.json({ ...display, layers });
+  const tagRows = await db.select().from(tags).where(eq(tags.displayId, display.id));
+  const bindingRows = tagRows.length
+    ? await db.select().from(tagBindings).where(inArray(tagBindings.tagId, tagRows.map((t) => t.id)))
+    : [];
+  const bindingMap = new Map(bindingRows.map((b) => [b.tagId, b]));
+  const tagsWithBindings = tagRows.map((t) => ({ ...t, binding: bindingMap.get(t.id) ?? null }));
+
+  return Response.json({ ...display, layers, tags: tagsWithBindings });
 }
 
 export async function PUT(
