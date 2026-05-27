@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { dbElementToNode, dbConnectorToEdge } from '@/lib/canvas/db-to-flow';
+import { dbElementToNode, dbConnectorToEdge, dbTagToNode } from '@/lib/canvas/db-to-flow';
+import type { TagRow, TagNodeData } from '@/lib/canvas/db-to-flow';
 import { nodeToDbElement, edgeToDbConnector } from '@/lib/canvas/flow-to-db';
 import type { Node, Edge } from '@xyflow/react';
 
@@ -177,5 +178,18 @@ describe('nodeToDbElement — shape node (regression)', () => {
     expect(payload.elementType).toBe('rect');
     expect(payload.uploadId).toBeNull();
     expect(payload.label).toBe('Tank');
+  });
+});
+
+describe('dbTagToNode', () => {
+  it('converts tag percentage position to canvas pixels', () => {
+    const tag: TagRow = {
+      id: 'tag-1', label: 'Temp', x: 50, y: 25,
+      unit: '°C', decimalPlaces: 1, thresholds: [], binding: null,
+    };
+    const node = dbTagToNode(tag, 1920, 1080);
+    expect(node.type).toBe('tag');
+    expect(node.position).toEqual({ x: 960, y: 270 });
+    expect((node.data as TagNodeData).label).toBe('Temp');
   });
 });

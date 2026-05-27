@@ -71,3 +71,61 @@ export function dbConnectorToEdge(conn: DisplayConnector): Edge {
     data: { style: (conn.style as Record<string, unknown>) ?? {} },
   };
 }
+
+export interface TagNodeData {
+  tagId: string;
+  label: string;
+  unit: string | null;
+  decimalPlaces: number;
+  thresholds: Array<{ min: number; max: number | null; color: string }>;
+  binding: {
+    id: string;
+    dataSourceId: string;
+    queryBuilder: {
+      table: string;
+      valueColumn: string;
+      timeColumn: string;
+      filterColumn: string;
+      filterValue: string;
+    };
+    pollInterval: number;
+    transform: { expression: string } | null;
+  } | null;
+  liveValue?: unknown;
+  quality?: 'good' | 'error';
+  [key: string]: unknown;
+}
+
+export interface TagRow {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  unit: string | null;
+  decimalPlaces: number;
+  thresholds: unknown;
+  binding: TagNodeData['binding'];
+}
+
+export function dbTagToNode(
+  tag: TagRow,
+  canvasWidth: number,
+  canvasHeight: number,
+): Node {
+  const position = percentToPixels(tag.x, tag.y, canvasWidth, canvasHeight);
+  return {
+    id: tag.id,
+    type: 'tag',
+    position,
+    data: {
+      tagId: tag.id,
+      label: tag.label,
+      unit: tag.unit,
+      decimalPlaces: tag.decimalPlaces,
+      thresholds: (tag.thresholds as TagNodeData['thresholds']) ?? [],
+      binding: tag.binding,
+    } satisfies TagNodeData,
+    draggable: true,
+    selectable: true,
+  };
+}

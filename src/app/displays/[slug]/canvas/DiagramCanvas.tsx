@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { io } from 'socket.io-client';
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -14,22 +15,25 @@ import {
   type Connection,
   type NodeMouseHandler,
   type EdgeMouseHandler,
+  type OnNodeDrag,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { v4 as uuid } from 'uuid';
 import { BackgroundNode, type BackgroundNodeData } from './nodes/BackgroundNode';
 import { ShapeNode } from './nodes/ShapeNode';
 import { ImageNode } from './nodes/ImageNode';
+import { TagNode } from './nodes/TagNode';
 import { EditorToolbar, type ActiveTool } from './EditorToolbar';
 import { PropertyPanel } from './PropertyPanel';
 import { DisplaySettingsPanel } from './DisplaySettingsPanel';
 import { useCanvasSave } from './useCanvasSave';
-import { dbElementToNode, dbConnectorToEdge, type ElementNodeData } from '@/lib/canvas/db-to-flow';
+import { dbElementToNode, dbConnectorToEdge, dbTagToNode, type ElementNodeData, type TagRow } from '@/lib/canvas/db-to-flow';
+import { pixelsToPercent } from '@/lib/canvas/percent-convert';
 import { SHAPE_TYPES, type ShapeType } from '@/lib/canvas/shape-paths';
 import type { DisplayElement, DisplayConnector } from '@/lib/db/schema';
 import { useRouter } from 'next/navigation';
 
-const nodeTypes = { background: BackgroundNode, shape: ShapeNode, image: ImageNode };
+const nodeTypes = { background: BackgroundNode, shape: ShapeNode, image: ImageNode, tag: TagNode };
 const BACKGROUND_NODE_ID = '__background__';
 
 interface DiagramCanvasProps {
@@ -93,16 +97,24 @@ function DiagramCanvasInner({
       selectable: false,
       deletable: false,
     };
-    fetch(`/api/displays/${displayId}/elements`)
-      .then((r) => {
+    Promise.all([
+      fetch(`/api/displays/${displayId}/elements`).then((r) => {
         if (!r.ok) throw new Error(`elements fetch failed: ${r.status}`);
         return r.json() as Promise<{ elements: DisplayElement[]; connectors: DisplayConnector[] }>;
-      })
-      .then(({ elements, connectors }) => {
+      }),
+      fetch(`/api/displays/${displayId}/tags`).then((r) => {
+        if (!r.ok) return { tags: [] as TagRow[] };
+        return r.json() as Promise<{ tags: TagRow[] }>;
+      }).catch(() => ({ tags: [] as TagRow[] })),
+    ])
+      .then(([{ elements, connectors }, { tags }]) => {
         const elementNodes = elements.map((el) =>
           dbElementToNode(el, localCanvasWidth, localCanvasHeight, displayId),
         );
-        setNodes([bgNode, ...elementNodes]);
+        const tagNodes = tags.map((tag) =>
+          dbTagToNode(tag, localCanvasWidth, localCanvasHeight),
+        );
+        setNodes([bgNode, ...elementNodes, ...tagNodes]);
         setEdges(connectors.map((c) => dbConnectorToEdge(c)));
         hasLoadedRef.current = true;
       })
@@ -255,6 +267,54 @@ function DiagramCanvasInner({
     [screenToFlowPosition, setNodes],
   );
 
+  async function placeTag(xPct: number, yPct: number) {
+    try {
+      const res = await fetch(`/api/displays/${displayId}/tags`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ label: 'New Tag', x: xPct, y: yPct }),
+      });
+      if (!res.ok) return;
+      const tag: TagRow & { binding: null } = await res.json();
+      setNodes((nds) => [...nds, dbTagToNode(tag, localCanvasWidth, localCanvasHeight)]);
+    } catch { /* silent */ }
+  }
+
+  const onNodeDragStop: OnNodeDrag = useCallback(
+    async (_: React.MouseEvent, node: Node) => {
+      if (node.type !== 'tag') return;
+      const { x, y } = pixelsToPercent(
+        node.position.x,
+        node.position.y,
+        localCanvasWidth,
+        localCanvasHeight,
+      );
+      try {
+        await fetch(`/api/tags/${node.id}`, {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ x, y }),
+        });
+      } catch { /* silent — position restores on reload */ }
+    },
+    [localCanvasWidth, localCanvasHeight],
+  );
+
+  const handlePaneClick = useCallback(
+    (e: React.MouseEvent) => {
+      setSelectedNode(null);
+      setSelectedEdge(null);
+      if (activeTool === 'tag' && editMode) {
+        const pos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+        const { x, y } = pixelsToPercent(pos.x, pos.y, localCanvasWidth, localCanvasHeight);
+        void placeTag(x, y);
+        setActiveTool('select');
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeTool, editMode, screenToFlowPosition, localCanvasWidth, localCanvasHeight],
+  );
+
   async function handleImagePicked(file: File) {
     setUploadStatus('uploading');
     try {
@@ -286,6 +346,38 @@ function DiagramCanvasInner({
       setUploadStatus('error');
     }
   }
+
+  useEffect(() => {
+    if (editMode) return;
+    const socket = io({ path: '/api/realtime' });
+    socket.emit('subscribe', { displayId });
+
+    socket.on('batch_update', ({ updates }: { updates: Array<{ tagId: string; value: unknown; quality: string }> }) => {
+      setNodes((nds) =>
+        nds.map((n) => {
+          if (n.type !== 'tag') return n;
+          const u = updates.find((u) => u.tagId === n.id);
+          if (!u) return n;
+          return { ...n, data: { ...n.data, liveValue: u.value, quality: u.quality } };
+        }),
+      );
+    });
+
+    socket.on('tag_update', ({ tagId, value, quality }: { tagId: string; value: unknown; quality: string }) => {
+      setNodes((nds) =>
+        nds.map((n) =>
+          n.id === tagId && n.type === 'tag'
+            ? { ...n, data: { ...n.data, liveValue: value, quality } }
+            : n,
+        ),
+      );
+    });
+
+    return () => {
+      socket.emit('unsubscribe', { displayId });
+      socket.disconnect();
+    };
+  }, [displayId, editMode]);
 
   const canvasStyle: React.CSSProperties =
     editMode && SHAPE_TYPES.includes(activeTool as ShapeType)
@@ -337,7 +429,8 @@ function DiagramCanvasInner({
           onConnect={onConnect}
           onNodeClick={onNodeClick}
           onEdgeClick={onEdgeClick}
-          onPaneClick={() => { setSelectedNode(null); setSelectedEdge(null); }}
+          onNodeDragStop={onNodeDragStop}
+          onPaneClick={handlePaneClick}
           nodeTypes={nodeTypes}
           connectionMode={ConnectionMode.Loose}
           nodesDraggable={editMode && activeTool === 'select'}

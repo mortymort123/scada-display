@@ -17,7 +17,9 @@ export function useCanvasSave(
 
   const save = useCallback(
     async (nodes: Node[], edges: Edge[]) => {
-      const elementNodes = nodes.filter((n) => n.id !== BACKGROUND_NODE_ID);
+      const elementNodes = nodes.filter(
+        (n) => n.id !== BACKGROUND_NODE_ID && n.type !== 'tag',
+      );
       const elements = elementNodes.map((n) => nodeToDbElement(n, canvasWidth, canvasHeight));
       const connectors = edges.map((e) => edgeToDbConnector(e));
 

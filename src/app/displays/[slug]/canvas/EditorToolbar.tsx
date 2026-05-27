@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { SHAPE_TYPES, SHAPE_LABELS, type ShapeType } from '@/lib/canvas/shape-paths';
 import type { SaveStatus } from './useCanvasSave';
 
-export type ActiveTool = 'select' | 'connector' | 'delete' | 'image' | ShapeType;
+export type ActiveTool = 'select' | 'connector' | 'delete' | 'image' | 'tag' | ShapeType;
 
 interface EditorToolbarProps {
   activeTool: ActiveTool;
@@ -30,6 +30,7 @@ export function EditorToolbar({
       if (e.key === 'l' || e.key === 'L') onToolChange('connector');
       if (e.key === 'd' || e.key === 'D') onToolChange('delete');
       if (e.key === 'i' || e.key === 'I') onToolChange('image');
+      if (e.key === 't' || e.key === 'T') onToolChange('tag');
       if (e.key === 's' || e.key === 'S') setPaletteOpen((o) => !o);
       if (e.key === 'Escape') { onToolChange('select'); setPaletteOpen(false); }
     }
@@ -102,6 +103,12 @@ export function EditorToolbar({
       <ToolButton label="Image" shortcut="I" active={activeTool === 'image'}
         onClick={() => { onToolChange('image'); setPaletteOpen(false); }}>
         ▣
+      </ToolButton>
+
+      {/* Tag */}
+      <ToolButton label="Tag" shortcut="T" active={activeTool === 'tag'}
+        onClick={() => { onToolChange('tag'); setPaletteOpen(false); }}>
+        ⬡
       </ToolButton>
 
       <input
