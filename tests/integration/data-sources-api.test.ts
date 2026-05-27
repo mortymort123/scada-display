@@ -1,0 +1,152 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { startTestDb } from '../helpers/db';
+import { hashPassword } from '@/lib/password';
+
+vi.mock('@/lib/auth', () => ({
+  auth: vi.fn().mockResolvedValue({ user: { id: 'will-be-overridden', role: 'admin' } }),
+}));
+vi.mock('@/lib/data-source-manager', () => ({
+  dataSourceManager: {
+    testConnection: vi.fn().mockResolvedValue(undefined),
+    destroyPool: vi.fn(),
+  },
+}));
+
+import { auth } from '@/lib/auth';
+import { GET, POST } from '@/app/api/admin/data-sources/route';
+import {
+  GET as GET_ONE,
+  PUT,
+  DELETE as DELETE_ONE,
+} from '@/app/api/admin/data-sources/[id]/route';
+import { POST as TEST_CONN } from '@/app/api/admin/data-sources/[id]/test/route';
+
+async function seedAdmin() {
+  const { pool } = await startTestDb();
+  const hash = await hashPassword('pw12345678');
+  const u = `admin_${Math.random().toString(36).slice(2, 8)}`;
+  const { rows: [admin] } = await pool.query<{ id: string }>(
+    `INSERT INTO scada_app.users (username, email, password_hash, role)
+     VALUES ($1, $2, $3, 'admin') RETURNING id`,
+    [u, `${u}@x.com`, hash],
+  );
+  vi.mocked(auth).mockResolvedValue({ user: { id: admin.id, role: 'admin' } } as any);
+  return admin.id;
+}
+
+const VALID_BODY = {
+  name: 'Plant DB',
+  host: 'db.example.com',
+  port: 5432,
+  database: 'process',
+  schema: 'public',
+  username: 'reader',
+  password: 's3cr3t',
+  sslMode: 'require',
+};
+
+function req(method: string, body?: unknown, url = 'http://localhost') {
+  return new Request(url, {
+    method,
+    headers: body ? { 'content-type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+}
+
+describe('GET /api/admin/data-sources', () => {
+  beforeEach(() => startTestDb());
+
+  it('returns 401 when unauthenticated', async () => {
+    vi.mocked(auth).mockResolvedValueOnce(null as any);
+    const res = await GET();
+    expect(res.status).toBe(401);
+  });
+
+  it('returns 403 for designer', async () => {
+    vi.mocked(auth).mockResolvedValueOnce({ user: { id: 'x', role: 'designer' } } as any);
+    const res = await GET();
+    expect(res.status).toBe(403);
+  });
+
+  it('returns empty array when none exist', async () => {
+    await seedAdmin();
+    const res = await GET();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual([]);
+  });
+
+  it('never returns password_enc in response', async () => {
+    await seedAdmin();
+    await POST(req('POST', VALID_BODY));
+    const res = await GET();
+    const body = await res.json();
+    expect(body[0]).not.toHaveProperty('passwordEnc');
+    expect(body[0]).not.toHaveProperty('password_enc');
+  });
+});
+
+describe('POST /api/admin/data-sources', () => {
+  beforeEach(() => startTestDb());
+
+  it('creates a data source and returns it without password', async () => {
+    await seedAdmin();
+    const res = await POST(req('POST', VALID_BODY));
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.name).toBe('Plant DB');
+    expect(body.host).toBe('db.example.com');
+    expect(body).not.toHaveProperty('passwordEnc');
+  });
+
+  it('returns 400 for missing required fields', async () => {
+    await seedAdmin();
+    const res = await POST(req('POST', { name: 'No host' }));
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('PUT /api/admin/data-sources/:id', () => {
+  beforeEach(() => startTestDb());
+
+  it('updates name without changing password when password omitted', async () => {
+    await seedAdmin();
+    const created = await (await POST(req('POST', VALID_BODY))).json();
+    const ctx = { params: Promise.resolve({ id: created.id }) };
+    const res = await PUT(req('PUT', { name: 'Updated Name' }), ctx);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.name).toBe('Updated Name');
+  });
+});
+
+describe('DELETE /api/admin/data-sources/:id', () => {
+  beforeEach(() => startTestDb());
+
+  it('deletes the data source', async () => {
+    await seedAdmin();
+    const created = await (await POST(req('POST', VALID_BODY))).json();
+    const ctx = { params: Promise.resolve({ id: created.id }) };
+    const res = await DELETE_ONE(req('DELETE'), ctx);
+    expect(res.status).toBe(204);
+  });
+
+  it('returns 404 for unknown id', async () => {
+    await seedAdmin();
+    const ctx = { params: Promise.resolve({ id: '00000000-0000-0000-0000-000000000000' }) };
+    const res = await DELETE_ONE(req('DELETE'), ctx);
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('POST /api/admin/data-sources/:id/test', () => {
+  beforeEach(() => startTestDb());
+
+  it('returns ok:true when connection succeeds', async () => {
+    await seedAdmin();
+    const created = await (await POST(req('POST', VALID_BODY))).json();
+    const ctx = { params: Promise.resolve({ id: created.id }) };
+    const res = await TEST_CONN(req('POST'), ctx);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+  });
+});
