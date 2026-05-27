@@ -12,12 +12,15 @@ describe('initial migration', () => {
     const names = rows.map((r) => r.table_name);
     expect(names).toEqual([
       'audit_log',
+      'data_sources',
       'display_connectors',
       'display_elements',
       'display_layers',
       'display_uploads',
       'displays',
       'sessions',
+      'tag_bindings',
+      'tags',
       'users',
     ]);
   });

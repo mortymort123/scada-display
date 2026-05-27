@@ -163,3 +163,55 @@ export type DisplayElement = typeof displayElements.$inferSelect;
 export type NewDisplayElement = typeof displayElements.$inferInsert;
 export type DisplayConnector = typeof displayConnectors.$inferSelect;
 export type NewDisplayConnector = typeof displayConnectors.$inferInsert;
+
+export const dataSources = scadaApp.table('data_sources', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: varchar('name', { length: 255 }).notNull(),
+  host: varchar('host', { length: 255 }).notNull(),
+  port: integer('port').notNull().default(5432),
+  database: varchar('database', { length: 255 }).notNull(),
+  schema: varchar('schema', { length: 255 }).notNull().default('public'),
+  username: varchar('username', { length: 255 }).notNull(),
+  passwordEnc: text('password_enc').notNull(),
+  sslMode: varchar('ssl_mode', { length: 20 }).notNull().default('require'),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const tags = scadaApp.table('tags', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  displayId: uuid('display_id')
+    .references(() => displays.id, { onDelete: 'cascade' })
+    .notNull(),
+  label: varchar('label', { length: 255 }).notNull(),
+  x: real('x').notNull(),
+  y: real('y').notNull(),
+  unit: varchar('unit', { length: 50 }),
+  decimalPlaces: integer('decimal_places').notNull().default(1),
+  thresholds: jsonb('thresholds').notNull().default([]),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const tagBindings = scadaApp.table('tag_bindings', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tagId: uuid('tag_id')
+    .unique()
+    .references(() => tags.id, { onDelete: 'cascade' })
+    .notNull(),
+  dataSourceId: uuid('data_source_id')
+    .references(() => dataSources.id, { onDelete: 'restrict' })
+    .notNull(),
+  queryBuilder: jsonb('query_builder').notNull(),
+  pollInterval: integer('poll_interval').notNull().default(5),
+  transform: jsonb('transform'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type DataSource = typeof dataSources.$inferSelect;
+export type NewDataSource = typeof dataSources.$inferInsert;
+export type Tag = typeof tags.$inferSelect;
+export type NewTag = typeof tags.$inferInsert;
+export type TagBinding = typeof tagBindings.$inferSelect;
+export type NewTagBinding = typeof tagBindings.$inferInsert;
