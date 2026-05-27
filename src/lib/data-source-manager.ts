@@ -10,17 +10,26 @@ const IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 export class DataSourceManager {
   private pools = new Map<string, InstanceType<typeof Pool>>();
   private idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private inFlight = new Map<string, Promise<InstanceType<typeof Pool>>>();
 
   async getPool(dataSourceId: string): Promise<InstanceType<typeof Pool>> {
     if (this.pools.has(dataSourceId)) {
       this.resetIdle(dataSourceId);
       return this.pools.get(dataSourceId)!;
     }
-    const config = await this.loadConfig(dataSourceId);
-    const pool = this.buildPool(config);
-    this.pools.set(dataSourceId, pool);
-    this.resetIdle(dataSourceId);
-    return pool;
+    if (this.inFlight.has(dataSourceId)) {
+      return this.inFlight.get(dataSourceId)!;
+    }
+    const p = this.loadConfig(dataSourceId)
+      .then((config) => {
+        const pool = this.buildPool(config);
+        this.pools.set(dataSourceId, pool);
+        this.resetIdle(dataSourceId);
+        return pool;
+      })
+      .finally(() => this.inFlight.delete(dataSourceId));
+    this.inFlight.set(dataSourceId, p);
+    return p;
   }
 
   async testConnection(dataSourceId: string): Promise<void> {
@@ -82,10 +91,9 @@ export class DataSourceManager {
   private resetIdle(dataSourceId: string): void {
     const t = this.idleTimers.get(dataSourceId);
     if (t) clearTimeout(t);
-    this.idleTimers.set(
-      dataSourceId,
-      setTimeout(() => this.destroyPool(dataSourceId), IDLE_TIMEOUT_MS),
-    );
+    const timer = setTimeout(() => this.destroyPool(dataSourceId), IDLE_TIMEOUT_MS);
+    timer.unref();
+    this.idleTimers.set(dataSourceId, timer);
   }
 }
 

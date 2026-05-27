@@ -105,7 +105,7 @@ describe('DataSourceManager', () => {
     await mgr.testConnection('ds-3');
 
     const instance = MockPool.mock.results[0].value;
-    const client = await instance.connect();
+    const client = instance._mockClient;
     expect(client.query).toHaveBeenCalledWith('BEGIN READ ONLY');
     expect(client.query).toHaveBeenCalledWith('SELECT 1');
     expect(instance.end).toHaveBeenCalled();
