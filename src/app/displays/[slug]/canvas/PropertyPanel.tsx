@@ -1,14 +1,216 @@
 'use client';
+import { useState, useEffect } from 'react';
 import { type Node, type Edge, useReactFlow } from '@xyflow/react';
-import type { ElementNodeData } from '@/lib/canvas/db-to-flow';
+import type { ElementNodeData, TagNodeData } from '@/lib/canvas/db-to-flow';
 
 interface PropertyPanelProps {
   selectedNode: Node<ElementNodeData> | null;
   selectedEdge: Edge | null;
 }
 
+function ThresholdRow({
+  threshold,
+  onChange,
+  onRemove,
+}: {
+  threshold: { min: number; max: number | null; color: string };
+  onChange: (t: typeof threshold) => void;
+  onRemove: () => void;
+}) {
+  return (
+    <div className="flex gap-1 items-center text-xs">
+      <input type="number" placeholder="min" className="w-16 rounded border px-1 py-0.5"
+        value={threshold.min}
+        onChange={(e) => onChange({ ...threshold, min: Number(e.target.value) })} />
+      <span>–</span>
+      <input type="number" placeholder="max" className="w-16 rounded border px-1 py-0.5"
+        value={threshold.max ?? ''}
+        onChange={(e) => onChange({ ...threshold, max: e.target.value === '' ? null : Number(e.target.value) })} />
+      <input type="color" className="h-6 w-8 cursor-pointer rounded border p-0"
+        value={threshold.color}
+        onChange={(e) => onChange({ ...threshold, color: e.target.value })} />
+      <button onClick={onRemove} className="text-red-500 hover:text-red-700">✕</button>
+    </div>
+  );
+}
+
+function TagConfigPanel({ node }: { node: { id: string; data: TagNodeData } }) {
+  const data = node.data;
+  const [label, setLabel] = useState(data.label);
+  const [unit, setUnit] = useState(data.unit ?? '');
+  const [decimals, setDecimals] = useState(data.decimalPlaces);
+  const [thresholds, setThresholds] = useState(data.thresholds ?? []);
+  const [dataSources, setDataSources] = useState<Array<{ id: string; name: string }>>([]);
+  const [binding, setBinding] = useState(data.binding);
+  const [qb, setQb] = useState(data.binding?.queryBuilder ?? {
+    table: '', valueColumn: '', timeColumn: '', filterColumn: '', filterValue: '',
+  });
+  const [pollInterval, setPollInterval] = useState(data.binding?.pollInterval ?? 5);
+  const [transform, setTransform] = useState(data.binding?.transform?.expression ?? '');
+  const [testResult, setTestResult] = useState<string | null>(null);
+  const [testLoading, setTestLoading] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/admin/data-sources')
+      .then((r) => r.ok ? r.json() : [])
+      .then(setDataSources)
+      .catch(() => {});
+  }, []);
+
+  async function saveField(fields: Record<string, unknown>) {
+    await fetch(`/api/tags/${node.id}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(fields),
+    });
+  }
+
+  async function applyBinding() {
+    const body = {
+      dataSourceId: binding?.dataSourceId,
+      queryBuilder: qb,
+      pollInterval,
+      transform: transform ? { expression: transform } : null,
+    };
+    await fetch(`/api/tags/${node.id}/binding`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async function runTest() {
+    setTestLoading(true);
+    setTestResult(null);
+    try {
+      const res = await fetch(`/api/tags/${node.id}/test`, { method: 'POST' });
+      const json = await res.json();
+      setTestResult(json.error ? `Error: ${json.error}` : `Value: ${json.value}`);
+    } catch {
+      setTestResult('Network error');
+    } finally {
+      setTestLoading(false);
+    }
+  }
+
+  async function deleteTag() {
+    await fetch(`/api/tags/${node.id}`, { method: 'DELETE' });
+    window.location.reload();
+  }
+
+  const noDataSources = dataSources.length === 0;
+
+  return (
+    <div className="absolute right-3 top-14 z-50 w-72 rounded-lg border bg-white p-3 shadow-lg text-xs space-y-3 overflow-y-auto max-h-[80vh]">
+      <div className="font-semibold text-gray-700">Tag Config</div>
+
+      <label className="block">
+        <span className="text-gray-500">Label</span>
+        <input className="mt-0.5 w-full rounded border px-2 py-1"
+          value={label}
+          onChange={(e) => setLabel(e.target.value)}
+          onBlur={() => saveField({ label })} />
+      </label>
+
+      <label className="block">
+        <span className="text-gray-500">Unit</span>
+        <input className="mt-0.5 w-full rounded border px-2 py-1"
+          value={unit}
+          onChange={(e) => setUnit(e.target.value)}
+          onBlur={() => saveField({ unit: unit || null })} />
+      </label>
+
+      <label className="block">
+        <span className="text-gray-500">Decimal places</span>
+        <input type="number" min={0} max={4} className="mt-0.5 w-20 rounded border px-2 py-1"
+          value={decimals}
+          onChange={(e) => setDecimals(Number(e.target.value))}
+          onBlur={() => saveField({ decimalPlaces: decimals })} />
+      </label>
+
+      <div>
+        <div className="text-gray-500 mb-1">Thresholds</div>
+        <div className="space-y-1">
+          {thresholds.map((t, i) => (
+            <ThresholdRow key={i} threshold={t}
+              onChange={(v) => {
+                const next = thresholds.map((x, j) => j === i ? v : x);
+                setThresholds(next);
+                saveField({ thresholds: next });
+              }}
+              onRemove={() => {
+                const next = thresholds.filter((_, j) => j !== i);
+                setThresholds(next);
+                saveField({ thresholds: next });
+              }} />
+          ))}
+        </div>
+        <button onClick={() => setThresholds([...thresholds, { min: 0, max: null, color: '#22c55e' }])}
+          className="mt-1 text-blue-600 hover:underline">+ Add threshold</button>
+      </div>
+
+      <div className="border-t pt-2">
+        <div className="font-semibold text-gray-700 mb-1">Data Binding</div>
+        {noDataSources ? (
+          <p className="text-gray-400 italic">No data sources configured — ask an admin to add one.</p>
+        ) : (
+          <div className="space-y-1">
+            <label className="block">
+              <span className="text-gray-500">Data source</span>
+              <select className="mt-0.5 w-full rounded border px-2 py-1"
+                value={binding?.dataSourceId ?? ''}
+                onChange={(e) => setBinding((b) => ({ ...(b ?? { queryBuilder: qb, pollInterval, transform: null }), dataSourceId: e.target.value, id: b?.id ?? '' }))}>
+                <option value="">— select —</option>
+                {dataSources.map((ds) => <option key={ds.id} value={ds.id}>{ds.name}</option>)}
+              </select>
+            </label>
+            {(['table', 'valueColumn', 'timeColumn', 'filterColumn', 'filterValue'] as const).map((field) => (
+              <label key={field} className="block">
+                <span className="text-gray-500">{field}</span>
+                <input className="mt-0.5 w-full rounded border px-2 py-1"
+                  value={(qb as Record<string, string>)[field] ?? ''}
+                  onChange={(e) => setQb((q) => ({ ...q, [field]: e.target.value }))} />
+              </label>
+            ))}
+            <label className="block">
+              <span className="text-gray-500">Poll interval (s)</span>
+              <input type="number" min={1} className="mt-0.5 w-20 rounded border px-2 py-1"
+                value={pollInterval}
+                onChange={(e) => setPollInterval(Number(e.target.value))} />
+            </label>
+            <label className="block">
+              <span className="text-gray-500">Transform (optional)</span>
+              <input className="mt-0.5 w-full rounded border px-2 py-1" placeholder="value * 0.01"
+                value={transform}
+                onChange={(e) => setTransform(e.target.value)} />
+            </label>
+            <div className="flex gap-1 pt-1">
+              <button onClick={applyBinding}
+                className="rounded bg-blue-600 px-2 py-1 text-white hover:bg-blue-700">Apply binding</button>
+              <button onClick={runTest} disabled={testLoading}
+                className="rounded bg-gray-100 px-2 py-1 text-gray-700 hover:bg-gray-200 disabled:opacity-50">
+                {testLoading ? '…' : 'Test'}
+              </button>
+            </div>
+            {testResult && <p className="text-gray-700 break-all">{testResult}</p>}
+          </div>
+        )}
+      </div>
+
+      <button onClick={deleteTag}
+        className="w-full rounded border border-red-300 py-1 text-red-600 hover:bg-red-50">
+        Delete tag
+      </button>
+    </div>
+  );
+}
+
 export function PropertyPanel({ selectedNode, selectedEdge }: PropertyPanelProps) {
   const { setNodes, setEdges } = useReactFlow();
+
+  if (selectedNode?.type === 'tag') {
+    return <TagConfigPanel node={selectedNode as unknown as { id: string; data: TagNodeData }} />;
+  }
 
   if (!selectedNode && !selectedEdge) return null;
 
