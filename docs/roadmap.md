@@ -28,7 +28,7 @@
 - Three node types: `BackgroundNode` (white canvas boundary, non-interactive), `ShapeNode` (drawn shapes), `ImageNode` (uploaded images)
 - Shape drawing: click-drag on the canvas with a shape tool selected (rect, ellipse, triangle, diamond, etc.) to create shapes
 - Image upload: `POST /api/displays/:id/uploads` — SVG/PNG/JPEG, max 20MB; SVG sanitized via DOMPurify at upload and again at serve time; images placed as `ImageNode` elements centred on the canvas
-- Canvas save: debounced (1 s) `PUT /api/displays/:id/elements` — full-replace transaction for elements + connectors
+- Canvas save: originally debounced (1 s) `PUT /api/displays/:id/elements`; reworked to explicit grafana-style Save button in Phase 3 (`useCanvasSave.save()` called on click, no auto-save) — full-replace transaction for elements + connectors
 - `DisplaySettingsPanel`: edit display name, description, canvas dimensions; admin-only delete with confirmation dialog
 - `PropertyPanel`: z-index controls for image nodes; full shape controls (label, fill, stroke, opacity, font size) for shape nodes
 - `EditorToolbar`: Select (V), Shapes (S), Connector (L), Delete (D), Image (I) tools + save-status indicator
@@ -38,21 +38,22 @@
 
 ---
 
-### Phase 3 — Tag Placement + Basic Data Binding (1.5 weeks)
+### Phase 3 — Tag Placement + Basic Data Binding (1.5 weeks) ✅ COMPLETE
 
 **Goal:** Designers can place data tags on the diagram and bind them to database queries. Operators see live values.
 
-- Database migration: `tags`, `tag_bindings`, `data_sources` tables
-- Tag CRUD API: create at (x, y) position, update position/config, delete
-- Edit mode UI: double-click diagram to add a tag, drag to reposition, click to select → config sidebar
-- Tag position stored as percentage (0–100) of diagram dimensions
-- DB query binding configuration: structured query builder UI (table, value column, filter dropdowns), test button
-- Server-side `BatchDbPoller`: groups tags by `(table, poll_interval)`, fires one `DISTINCT ON` query per group per cycle
-- LISTEN/NOTIFY support: tags with `poll_interval = 0` subscribe to a pg notification channel for sub-second push
-- Socket.io integration: client sends `subscribe` with displayId, server pushes `tag_update` messages
-- In-memory tag value cache: latest value per tag, immediately served to new viewers on connect via `batch_update`
-- Basic tag rendering: numeric label at position, value from DB
-- Basic threshold coloring: designer configures threshold ranges (min/max/color), frontend applies CSS color
+> **Implementation note:** Data sources are admin-managed connection configs (host/port/database/credentials), stored in `data_sources` with AES-256-GCM encrypted passwords (`DATA_SOURCE_SECRET` env var). LISTEN/NOTIFY (`poll_interval = 0`) was deferred to Phase 6.
+
+- Database migration: `data_sources` (connection configs), `tags`, `tag_bindings` tables
+- Admin data sources page: `/admin/data-sources` — CRUD + test connection
+- Tag CRUD API: create at (x, y) percentage position, update, delete
+- Tag tool in editor: click canvas to place tag, drag to reposition, click to select → config panel
+- Tag positions stored as percentage (0–100) of canvas dimensions
+- Data binding: data source dropdown, query builder (table/columns/filter), transform expression, test button
+- Server-side `BatchDbPoller`: groups tags by `(dataSourceId, table, pollInterval)`, fires one batched query per group per cycle
+- Socket.io: client `subscribe`/`unsubscribe`, server pushes `tag_update` + `batch_update` messages
+- In-memory value cache: immediately served to new viewers on connect
+- `TagNode` rendering: numeric value + unit (JetBrains Mono), threshold border coloring
 - **Deliverable:** Designers bind tags to database queries, operators see live values updating on the diagram with color-coded thresholds.
 
 ---
@@ -93,7 +94,6 @@
 **Goal:** Operators can immediately see when data is outdated, and the connection status is always visible.
 
 - `max_age_seconds` field on `tag_bindings` — configurable per binding
-- Auto-calibration for MQTT: server tracks publish frequency for each topic, sets default `maxAge = 3 × avgInterval` after first 5 messages
 - Auto-default for DB queries: `maxAge = 2 × pollInterval`
 - Server-side `StaleDetector` class: timer per tag, fires `quality: 'stale'` update if no new value within `maxAge`
 - WebSocket message format updated: `{ tagId, value, timestamp, quality }` (quality = `good` | `stale` | `error`)
@@ -130,7 +130,7 @@
 - `element_parameters` table: references `tag_bindings` or `data_sources` via FK (no inlined binding fields)
 - Element parameter CRUD API: add, update, delete parameters on a tag
 - Parameter configuration UI: name, key, group (operating/electrical/faults/config/maintenance), unit, format, enum map, display order
-- Lazy-subscribe pattern: `open_detail` triggers MQTT subscription + DB polling for that element's parameters only
+- Lazy-subscribe pattern: `open_detail` triggers DB polling for that element's parameters only
 - `param_batch` / `param_update` WebSocket messages for parameter streaming
 - `close_detail` triggers unsubscribe + stop polling for that element's parameters
 - VFD detail panel: collapsible parameter groups, sorted by `display_order`, enum-mapped status values with color coding
@@ -188,7 +188,7 @@
 - Stale/error distinction: stale = no update within max_age (yellow), error = query/parse failure (red)
 - Read-only DB role creation as part of migration scripts
 - Health endpoint: checks PostgreSQL connectivity (both scada_app schema and process data DB) + WebSocket server status
-- Prometheus metrics (optional): active displays, connected viewers, MQTT message rate, query latency histogram
+- Prometheus metrics (optional): active displays, connected viewers, query latency histogram, Socket.io connection count
 - Logging: structured JSON logs with correlation IDs, debug-level tag value updates, info-level connection events, error-level failures
 - **Deliverable:** Admins can see who changed what and when. Errors don't crash the display — they show on the affected tag only.
 
@@ -199,12 +199,12 @@
 **Goal:** One `docker compose up` brings up the entire stack alongside your existing services.
 
 - Dockerfile: Next.js standalone output, multi-stage build (build → runtime)
-- `docker-compose.yml`: scada-display service alongside existing postgres, mosquitto
-- Environment variable documentation: `MQTT_BROKER_URL`, `DATABASE_URL`, `PROCESS_DATABASE_URL`, `ADMIN_PASSWORD`, `NEXTAUTH_SECRET`
+- `docker-compose.yml`: scada-display service alongside existing postgres
+- Environment variable documentation: `DATABASE_URL`, `DATA_SOURCE_SECRET`, `NEXTAUTH_SECRET`, `NEXTAUTH_URL`, `ADMIN_PASSWORD`
 - Volume mounts: diagram image uploads, log directory
 - Nginx reverse proxy config (optional): HTTPS termination, WebSocket upgrade headers
 - Database migration on startup: run pending migrations before accepting connections
-- Graceful shutdown: close MQTT connection, drain WebSocket connections, close DB pool
+- Graceful shutdown: drain WebSocket connections, close DB pool, destroy data source pools
 - **Deliverable:** Clone repo → `docker compose up` → system is running. No manual setup beyond environment variables.
 
 ---

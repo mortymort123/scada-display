@@ -11,7 +11,7 @@ This is the core UI and the piece that makes or breaks the UX.
 - Pan/zoom, drag, edge routing, and selection are built-in — no reimplementation needed.
 - Custom node types (`ShapeNode`, `ImageNode`, `BackgroundNode`) integrate naturally as React components, preserving CSS theming and accessibility.
 - The blank-canvas model (no mandatory background upload) is a first-class use case.
-- Phase 3 tags will be implemented as additional custom node types layered on the same canvas.
+- Phase 3 tags are implemented as additional custom node types (`TagNode`) layered on the same canvas.
 
 **Node type system (implemented):**
 
@@ -23,8 +23,8 @@ This is the core UI and the piece that makes or breaks the UX.
 
 **Canvas data flow:**
 
-- On load: `GET /api/displays/:id/elements` → `dbElementToNode()` per element, `dbConnectorToEdge()` per connector
-- On change: 1 s debounced `PUT /api/displays/:id/elements` via `useCanvasSave` → `nodeToDbElement()` per node (skips `__background__`), `edgeToDbConnector()` per edge
+- On load: `GET /api/displays/:id/elements` + `GET /api/displays/:id/tags` → `dbElementToNode()` per element, `dbTagToNode()` per tag, `dbConnectorToEdge()` per connector
+- On save (explicit, grafana-style — click Save button): `PUT /api/displays/:id/elements` via `useCanvasSave.save()` then `PUT /api/displays/:id/tags` in `handleSave`. No auto-save debounce. Tags are filtered from the elements payload by type.
 - Image upload: `POST /api/displays/:id/uploads` → returns `{ uploadId, format, width, height }` → new `ImageNode` added to canvas state
 
 **In edit mode (Phase 2 complete):**
@@ -35,8 +35,6 @@ This is the core UI and the piece that makes or breaks the UX.
 - Delete tool: click any node/edge to remove it; `Backspace`/`Delete` key removes selected node/edge
 - `DisplaySettingsPanel`: name, description, canvas dimensions, admin-only delete
 
-**Phase 3 plan for tags:**
+**Phase 3 — tags (implemented):**
 
-Tags (data-bound values) will be a new `TagNode` custom node type added to the same React Flow canvas. Tag `x`/`y` in the database are stored in canvas-coordinate pixels (not percentages — see note below) so that they render at the correct absolute position regardless of canvas zoom.
-
-> **Coordinate system note:** Unlike the original spec which stored tag positions as 0–100% of diagram dimensions, the Phase 2 canvas uses absolute canvas-coordinate pixels for element positions (`display_elements.x`, `display_elements.y`). This is because React Flow operates in a coordinate space that maps directly to canvas pixels. Phase 3 tag placement should use the same absolute-pixel convention for consistency.
+Tags are a `TagNode` custom node type mixed into the same React Flow canvas. Tag `x`/`y` in the database are stored as **percentages (0–100)** of the canvas dimensions — the same convention used for `display_elements.x/y`. `dbTagToNode()` calls `percentToPixels()` on load; `pixelsToPercent()` is called in `handleSave()` before persisting via `PUT /api/displays/:id/tags` (grafana-style bulk save — no drag-end API call). This matches `schema.md` and keeps tag positions resolution-independent.
