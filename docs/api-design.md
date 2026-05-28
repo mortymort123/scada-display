@@ -49,16 +49,38 @@ Display Access Control (admin only)
   POST   /api/displays/:id/access      Add access entry (all/user/group)
   DELETE /api/displays/:id/access/:entryId  Remove an access entry
 
-Tags
+Tags (Phase 3)
+  GET    /api/displays/:id/tags        List tags with bindings inlined .... viewer+
   POST   /api/displays/:id/tags        Create a tag ...................... designer+
+  PUT    /api/displays/:id/tags        Full-replace tags + bindings ....... designer+
+                                        Body: { tags: [...] } (max 500). Delete-then-insert
+                                        transaction. Any tag not in payload is deleted.
+                                        Primary save path for the grafana-style editor.
   PUT    /api/tags/:id                 Update tag (position, config) ..... designer+
   PUT    /api/tags/:id/binding         Set/update data binding ........... designer+
+                                        (Kept but no longer called by the UI — use PUT /api/displays/:id/tags)
   DELETE /api/tags/:id                 Remove a tag ...................... designer+
+  POST   /api/tags/test               Test binding with body-supplied config designer+
+                                        Body: { dataSourceId, queryBuilder, transform? }
+                                        No saved tag required — use before Save.
+                                        Returns: { value, timestamp } | { error }
+  POST   /api/tags/:id/test           Test saved tag binding ............. designer+
+                                        (Legacy — kept but no longer called by UI)
 
-Data Sources
-  GET    /api/data-sources             List reusable data sources ........ designer+
-  POST   /api/data-sources             Create a reusable data source ..... designer+
-  GET    /api/data-sources/:id/test    Test a data source ................ designer+
+Data Sources (admin only; Phase 3)
+  GET    /api/admin/data-sources              List all data sources (password excluded)
+  POST   /api/admin/data-sources              Create
+                                              Body: { name, host, port, database, schema,
+                                                      username, password, sslMode }
+  GET    /api/admin/data-sources/:id          Get one (no password)
+  PUT    /api/admin/data-sources/:id          Update — omit password to keep existing
+  DELETE /api/admin/data-sources/:id          Delete — 400 if any tag_bindings reference it
+  POST   /api/admin/data-sources/test         Test credentials before saving (admin only)
+                                              Body: { host, port, database, schema,
+                                                      username, password, sslMode }
+                                              Returns: { ok: true } | { ok: false, error: "..." }
+  POST   /api/admin/data-sources/:id/test     Test saved connection
+                                              Returns: { ok: true } | { ok: false, error: "..." }
 
 Detail Panels
   GET    /api/tags/:id/history         Sensor history .................... viewer+

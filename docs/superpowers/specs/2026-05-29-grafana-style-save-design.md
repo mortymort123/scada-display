@@ -152,16 +152,16 @@ The "Test" button in `TagConfigPanel` reads the current node data (binding field
   host: string;
   port: number;
   database: string;
-  schema: string;
+  schema?: string;   // accepted but not used in the connection test (search_path is per-query)
   username: string;
   password: string;
   sslMode: 'disable' | 'require' | 'verify-full';
 }
 ```
 
-Calls `DataSourceManager.buildPool(config)` with the provided credentials, runs `SELECT 1`, destroys the pool, returns `{ ok: true }` or `{ ok: false, error: string }`.
+Calls `DataSourceManager.testWithConfig(config)`, which builds a temporary pool, runs `BEGIN READ ONLY; SELECT 1; ROLLBACK`, destroys the pool, returns `{ ok: true }` or `{ ok: false, error: string }`.
 
-A new `testWithConfig(config)` method is added to `DataSourceManager` to expose this without a DB lookup. The existing `testConnection(id: string)` method is kept unchanged.
+A new `testWithConfig(config)` method is added to `DataSourceManager` to expose this without a DB lookup. The existing `testConnection(dataSourceId: string)` method is kept unchanged (loads config from DB by ID).
 
 ### Dialog changes
 

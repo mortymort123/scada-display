@@ -165,22 +165,27 @@ GET    /api/admin/data-sources/:id/test     Test connection
 
 ```
 GET    /api/displays/:id/tags               List tags with binding inlined
-POST   /api/displays/:id/tags               Create tag
+POST   /api/displays/:id/tags               Create tag (legacy single-create)
                                             Body: { label, x, y, unit?, decimalPlaces?,
                                                     thresholds? }
+PUT    /api/displays/:id/tags               Full-replace tags + bindings (grafana-style save)
+                                            Body: { tags: [...] } — delete-then-insert.
+                                            Primary bulk save path used by the editor.
 PUT    /api/tags/:id                        Update tag (label, x, y, unit,
                                             decimalPlaces, thresholds)
 PUT    /api/tags/:id/binding                Set/replace binding
                                             Body: { dataSourceId, queryBuilder,
                                                     pollInterval, transform? }
 DELETE /api/tags/:id                        Delete tag + binding (cascade)
-POST   /api/tags/:id/test                   Test binding — runs query, returns
-                                            { value, timestamp } | { error }
+POST   /api/tags/test                       Test binding with body-supplied config
+                                            (no saved tag required)
+                                            Body: { dataSourceId, queryBuilder, transform? }
+                                            Returns: { value, timestamp } | { error }
+POST   /api/tags/:id/test                   Test saved tag binding (legacy; kept but
+                                            no longer called by the UI)
 ```
 
-**Additional change:** `GET /api/displays/:slug` response gains a `tags` array (tags with bindings inlined) so the canvas and viewer load everything in one round trip.
-
-**Tag save strategy:** Tags use fine-grained CRUD and are **not** included in the existing `PUT /api/displays/:id/elements` full-replace save. This prevents canvas saves from overwriting binding config.
+**Tag save strategy (updated by grafana-style save, 2026-05-29):** The editor holds all canvas state in React Flow; nothing touches the backend until the designer clicks Save. On Save, two sequential calls are made: `PUT /api/displays/:id/elements` (shapes/connectors) then `PUT /api/displays/:id/tags` (tags + bindings, full-replace). The fine-grained CRUD endpoints (`PUT /api/tags/:id`, `PUT /api/tags/:id/binding`) are kept for future use but are no longer called by the UI.
 
 **Test endpoint security:** Both `/test` endpoints enforce `SET LOCAL statement_timeout = '3s'` and `SET LOCAL TRANSACTION READ ONLY` on the connection before executing.
 
@@ -204,36 +209,38 @@ New `TagNode` component added to the `nodeTypes` map in `DiagramCanvas`. Renders
 - No resize handle — fixed width, auto-height
 - Draggable in edit mode; non-interactive in view mode
 - Shows `–` when no value is cached yet, `ERR` on socket error or non-numeric value
-- Stored in a separate `tags` state array, not in React Flow `nodes` — avoids the canvas save (`PUT /api/displays/:id/elements`) overwriting tag positions
+- Stored in the React Flow `nodes` array (type: `'tag'`) alongside shape/image nodes. `useCanvasSave` filters them out by type when building the elements payload, so `PUT /api/displays/:id/elements` never touches tag nodes.
 
-**Tag position in React Flow:** Converted from DB percentages to canvas pixels using `percentToPixels(tag.x, tag.y, canvasWidth, canvasHeight)` when loading, and back with `pixelsToPercent` when a tag is dragged.
+**Tag position in React Flow:** Converted from DB percentages to canvas pixels using `percentToPixels(tag.x, tag.y, canvasWidth, canvasHeight)` when loading (`dbTagToNode()`), and back with `pixelsToPercent` in `handleSave` before sending to `PUT /api/displays/:id/tags`.
 
-**Drag-to-reposition save:** On the React Flow `onNodeDragStop` event for a TagNode, the new position is converted to percentages and persisted immediately via `PUT /api/tags/:id` (no debounce — drag end is a discrete event). This is separate from the canvas save debounce used for shapes/images.
+**Drag-to-reposition:** Dragging updates local React Flow node position only. Position is converted to percentages and persisted on the next Save click via `PUT /api/displays/:id/tags` (grafana-style deferred save). There is no `onNodeDragStop` API call.
 
 ### 4.2 Tag Tool in EditorToolbar
 
 New `tag` entry in `ActiveTool`. When active, a click on the canvas pane:
 
-1. Calls `POST /api/displays/:id/tags` with canvas-click coordinates converted to percentages
-2. Adds the returned `TagNode` to local state immediately (optimistic)
-3. Opens the tag config panel automatically
+1. Converts the click coordinates to canvas percentages via `pixelsToPercent`
+2. Calls `placeTag(xPct, yPct)` — creates a new node locally with a fresh `uuid()` and adds it to React Flow state via `setNodes()`. No API call.
+3. Switches back to the `select` tool automatically.
+
+The tag is not persisted until the designer clicks Save (`PUT /api/displays/:id/tags`).
 
 ### 4.3 Tag Config Panel (inside PropertyPanel)
 
-When a `TagNode` is selected, the `PropertyPanel` renders tag-specific controls:
+When a `TagNode` is selected, the `PropertyPanel` renders tag-specific controls. All fields write directly into React Flow node data via `setNodes()` on every `onChange` — no local panel state, no blur-save calls.
 
-1. **Label** — text input (auto-saves on blur)
-2. **Unit** — text input (auto-saves on blur)
-3. **Decimal places** — number input 0–4 (auto-saves on blur)
-4. **Thresholds** — list of `{ min, max, color }` rows with add/remove and color picker (auto-saves on blur)
+1. **Label** — text input (writes to node data immediately)
+2. **Unit** — text input (writes to node data immediately)
+3. **Decimal places** — number input 0–4 (writes to node data immediately)
+4. **Thresholds** — list of `{ min, max, color }` rows with add/remove and color picker (writes to node data immediately)
 5. **Data binding section:**
    - Data source — dropdown populated from `GET /api/admin/data-sources` (designers can read but not manage). If the list is empty, the dropdown is replaced with a non-interactive message: "No data sources configured — ask an admin to add one."
    - Table, value column, time column, filter column, filter value — text inputs
    - Poll interval — number input (seconds, min 1)
    - Transform expression — text input (optional)
-   - **Test** button → calls `POST /api/tags/:id/test`, shows inline value or error
-   - **Apply binding** button → calls `PUT /api/tags/:id/binding` (explicit save to avoid API churn on every keystroke)
-6. **Delete tag** button
+   - **Test** button → calls `POST /api/tags/test` (body-supplied config — no saved tag required), shows inline value or error
+   - ~~Apply binding button~~ — removed; binding is saved as part of the grafana-style Save click
+6. **Delete tag** button — removes the node from local state immediately; deletion is persisted on Save (tag absent from PUT payload = deleted)
 
 ### 4.4 Data Sources Admin Page
 
@@ -263,12 +270,19 @@ class DataSourceManager {
   private pools: Map<string, pg.Pool> = new Map();
 
   async getPool(dataSourceId: string): Promise<pg.Pool>
-  async testConnection(config: DataSourceConfig): Promise<void>
+  async testConnection(dataSourceId: string): Promise<void>  // loads config from DB, then probes
+  async testWithConfig(config: {                             // probes without a DB lookup
+    host: string; port: number; database: string;
+    username: string; password: string;
+    sslMode: 'disable' | 'require' | 'verify-full';
+  }): Promise<void>
   destroyPool(dataSourceId: string): void
 }
 ```
 
 Decrypts `password_enc` at pool creation time using `decrypt()`. The plaintext password never leaves the server process memory. On pool creation, a probe query (`BEGIN READ ONLY; SELECT 1; ROLLBACK`) validates connectivity and read-only access.
+
+`testWithConfig` is used by `POST /api/admin/data-sources/test` to test raw credentials before a data source record is saved. It builds a temporary pool, runs the probe, then destroys the pool — no DB lookup required.
 
 ### 5.2 BatchDbPoller
 
@@ -341,7 +355,7 @@ Socket rooms keyed by `displayId` — `io.to(displayId).emit(...)` reaches all v
 |-----|----------|-------------|
 | `DATA_SOURCE_SECRET` | Yes | Base64-encoded 32-byte AES key for data source credential encryption |
 
-`PROCESS_DATABASE_URL` (the old single process DB env var) can be removed from `.env.example` — data sources replace it entirely. If it was used anywhere at runtime, that usage is removed in this phase.
+`PROCESS_DATABASE_URL` was originally planned for removal since data sources replace it, but it was retained as an optional env var for backwards compatibility. It is no longer used at runtime; the `DATA_SOURCE_SECRET` env var is the new required addition for this phase.
 
 ---
 
@@ -359,15 +373,18 @@ Socket rooms keyed by `displayId` — `io.to(displayId).emit(...)` reaches all v
 | `src/app/api/admin/data-sources/route.ts` | New — list + create |
 | `src/app/api/admin/data-sources/[id]/route.ts` | New — get, update, delete |
 | `src/app/api/admin/data-sources/[id]/test/route.ts` | New — test connection |
-| `src/app/api/displays/[id]/tags/route.ts` | New — list + create tags |
+| `src/app/api/displays/[id]/tags/route.ts` | New — list (`GET`), create (`POST`), full-replace (`PUT`) |
 | `src/app/api/tags/[id]/route.ts` | New — update + delete tag |
 | `src/app/api/tags/[id]/binding/route.ts` | New — set/replace binding |
-| `src/app/api/tags/[id]/test/route.ts` | New — test binding |
+| `src/app/api/tags/[id]/test/route.ts` | New — test saved binding |
+| `src/app/api/tags/test/route.ts` | New — `POST /api/tags/test` body-supplied config (grafana-style save) |
+| `src/app/api/admin/data-sources/test/route.ts` | New — `POST /api/admin/data-sources/test` pre-save credential test |
 | `src/app/api/displays/[id]/route.ts` | Add `tags` array to GET response |
 | `src/app/admin/data-sources/page.tsx` | New — data sources admin page |
-| `src/app/displays/[slug]/canvas/DiagramCanvas.tsx` | Add `tag` tool, `TagNode` to nodeTypes, tag state |
+| `src/app/displays/[slug]/canvas/DiagramCanvas.tsx` | Add `tag` tool, `TagNode` to nodeTypes; grafana-style save |
 | `src/app/displays/[slug]/canvas/nodes/TagNode.tsx` | New — TagNode component |
-| `src/app/displays/[slug]/canvas/PropertyPanel.tsx` | Add tag config section |
-| `src/app/displays/[slug]/DisplayViewer.tsx` | Add `TagOverlay` |
+| `src/app/displays/[slug]/canvas/PropertyPanel.tsx` | TagConfigPanel: direct node writes, no Apply binding |
+| `src/app/displays/[slug]/DisplayViewer.tsx` | `onEnterEdit` + `onSaveComplete` props (no TagOverlay — tags in React Flow) |
 | `src/app/displays/[slug]/canvas/EditorToolbar.tsx` | Add `tag` to `ActiveTool` |
+| `src/app/displays/[slug]/canvas/useCanvasSave.ts` | Exposes `save()` returning `boolean`; removes `scheduleSave` |
 | `docs/dd01-diagram-canvas.md` | Fix misleading "coordinate system note" |
