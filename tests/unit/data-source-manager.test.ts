@@ -110,4 +110,26 @@ describe('DataSourceManager', () => {
     expect(client.query).toHaveBeenCalledWith('SELECT 1');
     expect(instance.end).toHaveBeenCalled();
   });
+
+  it('testWithConfig runs a read-only probe without DB lookup', async () => {
+    const { DataSourceManager } = await import('@/lib/data-source-manager');
+    const mgr = new DataSourceManager();
+    await mgr.testWithConfig({
+      host: 'db.example.com',
+      port: 5432,
+      database: 'process_db',
+      username: 'reader',
+      password: 'plaintext-pw',
+      sslMode: 'require',
+    });
+
+    const instance = MockPool.mock.results[0].value;
+    const client = instance._mockClient;
+    expect(client.query).toHaveBeenCalledWith('BEGIN READ ONLY');
+    expect(client.query).toHaveBeenCalledWith('SELECT 1');
+    expect(instance.end).toHaveBeenCalled();
+
+    const { getDb } = await import('@/lib/db/client');
+    expect(vi.mocked(getDb)).not.toHaveBeenCalled();
+  });
 });

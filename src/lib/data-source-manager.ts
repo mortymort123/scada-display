@@ -46,6 +46,36 @@ export class DataSourceManager {
     }
   }
 
+  async testWithConfig(config: {
+    host: string;
+    port: number;
+    database: string;
+    username: string;
+    password: string;
+    sslMode: 'disable' | 'require' | 'verify-full';
+  }): Promise<void> {
+    const pool = this.buildPool({
+      host: config.host,
+      port: config.port,
+      database: config.database,
+      user: config.username,
+      password: config.password,
+      ssl:
+        config.sslMode === 'disable'
+          ? false
+          : { rejectUnauthorized: config.sslMode === 'verify-full' },
+    });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN READ ONLY');
+      await client.query('SELECT 1');
+      await client.query('ROLLBACK');
+    } finally {
+      client.release();
+      await pool.end();
+    }
+  }
+
   destroyPool(dataSourceId: string): void {
     this.pools.get(dataSourceId)?.end().catch(() => {});
     this.pools.delete(dataSourceId);
