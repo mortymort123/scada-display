@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { Node, Edge } from '@xyflow/react';
 import { nodeToDbElement, edgeToDbConnector } from '@/lib/canvas/flow-to-db';
 
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
 const BACKGROUND_NODE_ID = '__background__';
-const DEBOUNCE_MS = 1000;
 
 export function useCanvasSave(
   displayId: string,
@@ -13,10 +12,9 @@ export function useCanvasSave(
   canvasHeight: number,
 ) {
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const save = useCallback(
-    async (nodes: Node[], edges: Edge[]) => {
+    async (nodes: Node[], edges: Edge[]): Promise<boolean> => {
       const elementNodes = nodes.filter(
         (n) => n.id !== BACKGROUND_NODE_ID && n.type !== 'tag',
       );
@@ -31,24 +29,14 @@ export function useCanvasSave(
           body: JSON.stringify({ elements, connectors }),
         });
         setSaveStatus(res.ok ? 'saved' : 'error');
+        return res.ok;
       } catch {
         setSaveStatus('error');
+        return false;
       }
     },
     [displayId, canvasWidth, canvasHeight],
   );
 
-  const scheduleSave = useCallback(
-    (nodes: Node[], edges: Edge[]) => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-      timerRef.current = setTimeout(() => save(nodes, edges), DEBOUNCE_MS);
-    },
-    [save],
-  );
-
-  useEffect(() => {
-    return () => { if (timerRef.current) clearTimeout(timerRef.current); };
-  }, []);
-
-  return { saveStatus, scheduleSave };
+  return { saveStatus, save };
 }
