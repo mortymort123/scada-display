@@ -54,8 +54,11 @@ export async function POST(req: Request): Promise<Response> {
     const row = (result.rows as Array<{ value: unknown; ts: unknown }>)[0];
     return Response.json({ value: row?.value ?? null, timestamp: row?.ts ?? null });
   } catch {
-    return Response.json({ error: 'query_failed' });
+    return Response.json({ error: 'query_failed' }, { status: 500 });
   } finally {
-    client?.release();
+    if (client) {
+      await client.query('ROLLBACK').catch(() => {});
+      client.release();
+    }
   }
 }

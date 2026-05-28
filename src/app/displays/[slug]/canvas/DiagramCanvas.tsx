@@ -87,6 +87,7 @@ function DiagramCanvasInner({
 
   const { screenToFlowPosition } = useReactFlow();
   const { saveStatus, save } = useCanvasSave(displayId, localCanvasWidth, localCanvasHeight);
+  const [isSaving, setIsSaving] = useState(false);
   const hasLoadedRef = useRef(false);
 
   useEffect(() => {
@@ -302,40 +303,46 @@ function DiagramCanvasInner({
   );
 
   async function handleSave() {
-    const elementsOk = await save(nodes, edges);
-    if (!elementsOk) return;
-
-    const tagNodes = nodes.filter((n) => n.type === 'tag');
-    const tagsPayload = tagNodes.map((n) => {
-      const d = n.data as TagNodeData;
-      const pos = pixelsToPercent(n.position.x, n.position.y, localCanvasWidth, localCanvasHeight);
-      return {
-        id: n.id,
-        label: d.label,
-        x: pos.x,
-        y: pos.y,
-        unit: d.unit ?? null,
-        decimalPlaces: d.decimalPlaces,
-        thresholds: d.thresholds,
-        binding: d.binding
-          ? {
-              dataSourceId: d.binding.dataSourceId,
-              queryBuilder: d.binding.queryBuilder,
-              pollInterval: d.binding.pollInterval,
-              transform: d.binding.transform,
-            }
-          : null,
-      };
-    });
-
+    if (isSaving) return;
+    setIsSaving(true);
     try {
-      const res = await fetch(`/api/displays/${displayId}/tags`, {
-        method: 'PUT',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ tags: tagsPayload }),
+      const elementsOk = await save(nodes, edges);
+      if (!elementsOk) return;
+
+      const tagNodes = nodes.filter((n) => n.type === 'tag');
+      const tagsPayload = tagNodes.map((n) => {
+        const d = n.data as TagNodeData;
+        const pos = pixelsToPercent(n.position.x, n.position.y, localCanvasWidth, localCanvasHeight);
+        return {
+          id: n.id,
+          label: d.label,
+          x: pos.x,
+          y: pos.y,
+          unit: d.unit ?? null,
+          decimalPlaces: d.decimalPlaces,
+          thresholds: d.thresholds,
+          binding: d.binding
+            ? {
+                dataSourceId: d.binding.dataSourceId,
+                queryBuilder: d.binding.queryBuilder,
+                pollInterval: d.binding.pollInterval,
+                transform: d.binding.transform,
+              }
+            : null,
+        };
       });
-      if (res.ok) onSaveComplete();
-    } catch { /* stay in edit mode on network error */ }
+
+      try {
+        const res = await fetch(`/api/displays/${displayId}/tags`, {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ tags: tagsPayload }),
+        });
+        if (res.ok) onSaveComplete();
+      } catch { /* stay in edit mode on network error */ }
+    } finally {
+      setIsSaving(false);
+    }
   }
 
 
@@ -428,7 +435,7 @@ function DiagramCanvasInner({
           {isDesigner && (
             <button
               onClick={editMode ? handleSave : onEnterEdit}
-              disabled={saveStatus === 'saving'}
+              disabled={isSaving}
               className={`rounded px-2 py-1 text-xs font-medium transition-colors ${
                 editMode ? 'bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
               }`}
