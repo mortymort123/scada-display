@@ -26,6 +26,7 @@ import { PUT as PUT_TAGS } from '@/app/api/displays/[id]/tags/route';
 import { PUT, DELETE } from '@/app/api/tags/[id]/route';
 import { PUT as PUT_BINDING } from '@/app/api/tags/[id]/binding/route';
 import { POST as TEST_BINDING } from '@/app/api/tags/[id]/test/route';
+import { POST as TEST_BINDING_ANON } from '@/app/api/tags/test/route';
 
 async function seedDesigner(role = 'designer') {
   const { pool } = await startTestDb();
@@ -330,5 +331,44 @@ describe('PUT /api/displays/:id/tags', () => {
     const ctx = { params: Promise.resolve({ id: did }) };
     const res = await PUT_TAGS(req('PUT', { tags: [] }), ctx);
     expect(res.status).toBe(403);
+  });
+});
+
+describe('POST /api/tags/test (body-supplied config)', () => {
+  beforeEach(() => startTestDb());
+
+  it('returns value from mocked data source using body config', async () => {
+    const uid = await seedDesigner();
+    const dsId = await seedDataSource();
+    vi.mocked(auth).mockResolvedValue({ user: { id: uid, role: 'designer' } } as any);
+
+    const body = {
+      dataSourceId: dsId,
+      queryBuilder: { table: 'sr', valueColumn: 'v', timeColumn: 'ts', filterColumn: 'sid', filterValue: 'T1' },
+    };
+    const res = await TEST_BINDING_ANON(req('POST', body));
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.value).toBe(72.4);
+  });
+
+  it('returns 400 for SQL-injection attempt in table name', async () => {
+    const uid = await seedDesigner();
+    const dsId = await seedDataSource();
+    vi.mocked(auth).mockResolvedValue({ user: { id: uid, role: 'designer' } } as any);
+
+    const body = {
+      dataSourceId: dsId,
+      queryBuilder: { table: 'sr; DROP TABLE users', valueColumn: 'v', timeColumn: 'ts', filterColumn: 'sid', filterValue: 'T1' },
+    };
+    const res = await TEST_BINDING_ANON(req('POST', body));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('invalid_query_config');
+  });
+
+  it('returns 401 when unauthenticated', async () => {
+    vi.mocked(auth).mockResolvedValueOnce(null as any);
+    const res = await TEST_BINDING_ANON(req('POST', {}));
+    expect(res.status).toBe(401);
   });
 });
