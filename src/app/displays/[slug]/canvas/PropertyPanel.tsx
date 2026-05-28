@@ -34,19 +34,10 @@ function ThresholdRow({
   );
 }
 
-function TagConfigPanel({ node }: { node: { id: string; data: TagNodeData } }) {
-  const data = node.data;
-  const [label, setLabel] = useState(data.label);
-  const [unit, setUnit] = useState(data.unit ?? '');
-  const [decimals, setDecimals] = useState(data.decimalPlaces);
-  const [thresholds, setThresholds] = useState(data.thresholds ?? []);
+function TagConfigPanel({ node }: { node: Node }) {
+  const data = node.data as TagNodeData;
+  const { setNodes } = useReactFlow();
   const [dataSources, setDataSources] = useState<Array<{ id: string; name: string }>>([]);
-  const [binding, setBinding] = useState(data.binding);
-  const [qb, setQb] = useState(data.binding?.queryBuilder ?? {
-    table: '', valueColumn: '', timeColumn: '', filterColumn: '', filterValue: '',
-  });
-  const [pollInterval, setPollInterval] = useState(data.binding?.pollInterval ?? 5);
-  const [transform, setTransform] = useState(data.binding?.transform?.expression ?? '');
   const [testResult, setTestResult] = useState<string | null>(null);
   const [testLoading, setTestLoading] = useState(false);
 
@@ -57,33 +48,42 @@ function TagConfigPanel({ node }: { node: { id: string; data: TagNodeData } }) {
       .catch(() => {});
   }, []);
 
-  async function saveField(fields: Record<string, unknown>) {
-    await fetch(`/api/tags/${node.id}`, {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(fields),
-    });
+  function updateTagData(fields: Partial<TagNodeData>) {
+    setNodes((nds) =>
+      nds.map((n) => n.id === node.id ? { ...n, data: { ...n.data, ...fields } } : n),
+    );
   }
 
-  async function applyBinding() {
-    const body = {
-      dataSourceId: binding?.dataSourceId,
-      queryBuilder: qb,
-      pollInterval,
-      transform: transform ? { expression: transform } : null,
+  function updateBinding(fields: Partial<NonNullable<TagNodeData['binding']>>) {
+    const base: NonNullable<TagNodeData['binding']> = data.binding ?? {
+      id: '',
+      dataSourceId: '',
+      queryBuilder: { table: '', valueColumn: '', timeColumn: '', filterColumn: '', filterValue: '' },
+      pollInterval: 5,
+      transform: null,
     };
-    await fetch(`/api/tags/${node.id}/binding`, {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    });
+    updateTagData({ binding: { ...base, ...fields } });
+  }
+
+  function updateQb(field: keyof NonNullable<TagNodeData['binding']>['queryBuilder'], value: string) {
+    const qb = data.binding?.queryBuilder ?? { table: '', valueColumn: '', timeColumn: '', filterColumn: '', filterValue: '' };
+    updateBinding({ queryBuilder: { ...qb, [field]: value } });
   }
 
   async function runTest() {
+    if (!data.binding?.dataSourceId) return;
     setTestLoading(true);
     setTestResult(null);
     try {
-      const res = await fetch(`/api/tags/${node.id}/test`, { method: 'POST' });
+      const res = await fetch('/api/tags/test', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          dataSourceId: data.binding.dataSourceId,
+          queryBuilder: data.binding.queryBuilder,
+          transform: data.binding.transform,
+        }),
+      });
       const json = await res.json();
       setTestResult(json.error ? `Error: ${json.error}` : `Value: ${json.value}`);
     } catch {
@@ -93,11 +93,11 @@ function TagConfigPanel({ node }: { node: { id: string; data: TagNodeData } }) {
     }
   }
 
-  async function deleteTag() {
-    await fetch(`/api/tags/${node.id}`, { method: 'DELETE' });
-    window.location.reload();
+  function deleteTag() {
+    setNodes((nds) => nds.filter((n) => n.id !== node.id));
   }
 
+  const qb = data.binding?.queryBuilder ?? { table: '', valueColumn: '', timeColumn: '', filterColumn: '', filterValue: '' };
   const noDataSources = dataSources.length === 0;
 
   return (
@@ -107,46 +107,43 @@ function TagConfigPanel({ node }: { node: { id: string; data: TagNodeData } }) {
       <label className="block">
         <span className="text-gray-500">Label</span>
         <input className="mt-0.5 w-full rounded border px-2 py-1"
-          value={label}
-          onChange={(e) => setLabel(e.target.value)}
-          onBlur={() => saveField({ label })} />
+          value={data.label}
+          onChange={(e) => updateTagData({ label: e.target.value })} />
       </label>
 
       <label className="block">
         <span className="text-gray-500">Unit</span>
         <input className="mt-0.5 w-full rounded border px-2 py-1"
-          value={unit}
-          onChange={(e) => setUnit(e.target.value)}
-          onBlur={() => saveField({ unit: unit || null })} />
+          value={data.unit ?? ''}
+          onChange={(e) => updateTagData({ unit: e.target.value || null })} />
       </label>
 
       <label className="block">
         <span className="text-gray-500">Decimal places</span>
         <input type="number" min={0} max={4} className="mt-0.5 w-20 rounded border px-2 py-1"
-          value={decimals}
-          onChange={(e) => setDecimals(Number(e.target.value))}
-          onBlur={() => saveField({ decimalPlaces: decimals })} />
+          value={data.decimalPlaces}
+          onChange={(e) => updateTagData({ decimalPlaces: Number(e.target.value) })} />
       </label>
 
       <div>
         <div className="text-gray-500 mb-1">Thresholds</div>
         <div className="space-y-1">
-          {thresholds.map((t, i) => (
+          {data.thresholds.map((t, i) => (
             <ThresholdRow key={i} threshold={t}
               onChange={(v) => {
-                const next = thresholds.map((x, j) => j === i ? v : x);
-                setThresholds(next);
-                saveField({ thresholds: next });
+                const next = data.thresholds.map((x, j) => j === i ? v : x);
+                updateTagData({ thresholds: next });
               }}
               onRemove={() => {
-                const next = thresholds.filter((_, j) => j !== i);
-                setThresholds(next);
-                saveField({ thresholds: next });
+                updateTagData({ thresholds: data.thresholds.filter((_, j) => j !== i) });
               }} />
           ))}
         </div>
-        <button onClick={() => setThresholds([...thresholds, { min: 0, max: null, color: '#22c55e' }])}
-          className="mt-1 text-blue-600 hover:underline">+ Add threshold</button>
+        <button
+          onClick={() => updateTagData({ thresholds: [...data.thresholds, { min: 0, max: null, color: '#22c55e' }] })}
+          className="mt-1 text-blue-600 hover:underline">
+          + Add threshold
+        </button>
       </div>
 
       <div className="border-t pt-2">
@@ -158,8 +155,12 @@ function TagConfigPanel({ node }: { node: { id: string; data: TagNodeData } }) {
             <label className="block">
               <span className="text-gray-500">Data source</span>
               <select className="mt-0.5 w-full rounded border px-2 py-1"
-                value={binding?.dataSourceId ?? ''}
-                onChange={(e) => setBinding((b) => ({ ...(b ?? { queryBuilder: qb, pollInterval, transform: null }), dataSourceId: e.target.value, id: b?.id ?? '' }))}>
+                value={data.binding?.dataSourceId ?? ''}
+                onChange={(e) => {
+                  const ds = e.target.value;
+                  if (!ds) { updateTagData({ binding: null }); return; }
+                  updateBinding({ dataSourceId: ds });
+                }}>
                 <option value="">— select —</option>
                 {dataSources.map((ds) => <option key={ds.id} value={ds.id}>{ds.name}</option>)}
               </select>
@@ -168,26 +169,25 @@ function TagConfigPanel({ node }: { node: { id: string; data: TagNodeData } }) {
               <label key={field} className="block">
                 <span className="text-gray-500">{field}</span>
                 <input className="mt-0.5 w-full rounded border px-2 py-1"
-                  value={(qb as Record<string, string>)[field] ?? ''}
-                  onChange={(e) => setQb((q) => ({ ...q, [field]: e.target.value }))} />
+                  value={qb[field] ?? ''}
+                  onChange={(e) => updateQb(field, e.target.value)} />
               </label>
             ))}
             <label className="block">
               <span className="text-gray-500">Poll interval (s)</span>
               <input type="number" min={1} className="mt-0.5 w-20 rounded border px-2 py-1"
-                value={pollInterval}
-                onChange={(e) => setPollInterval(Number(e.target.value))} />
+                value={data.binding?.pollInterval ?? 5}
+                onChange={(e) => updateBinding({ pollInterval: Number(e.target.value) })} />
             </label>
             <label className="block">
               <span className="text-gray-500">Transform (optional)</span>
               <input className="mt-0.5 w-full rounded border px-2 py-1" placeholder="value * 0.01"
-                value={transform}
-                onChange={(e) => setTransform(e.target.value)} />
+                value={data.binding?.transform?.expression ?? ''}
+                onChange={(e) => updateBinding({ transform: e.target.value ? { expression: e.target.value } : null })} />
             </label>
-            <div className="flex gap-1 pt-1">
-              <button onClick={applyBinding}
-                className="rounded bg-blue-600 px-2 py-1 text-white hover:bg-blue-700">Apply binding</button>
-              <button onClick={runTest} disabled={testLoading}
+            <div className="pt-1">
+              <button onClick={runTest}
+                disabled={testLoading || !data.binding?.dataSourceId}
                 className="rounded bg-gray-100 px-2 py-1 text-gray-700 hover:bg-gray-200 disabled:opacity-50">
                 {testLoading ? '…' : 'Test'}
               </button>
@@ -209,7 +209,7 @@ export function PropertyPanel({ selectedNode, selectedEdge }: PropertyPanelProps
   const { setNodes, setEdges } = useReactFlow();
 
   if (selectedNode?.type === 'tag') {
-    return <TagConfigPanel node={selectedNode as unknown as { id: string; data: TagNodeData }} />;
+    return <TagConfigPanel node={selectedNode as unknown as Node} />;
   }
 
   if (!selectedNode && !selectedEdge) return null;
