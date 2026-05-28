@@ -80,3 +80,95 @@ export async function POST(
 
   return Response.json({ ...tag, binding: null }, { status: 201 });
 }
+
+const QueryBuilderSchema = z.object({
+  table: z.string(),
+  valueColumn: z.string(),
+  timeColumn: z.string(),
+  filterColumn: z.string(),
+  filterValue: z.string(),
+});
+
+const TagUpsertSchema = z.object({
+  id: z.string().uuid(),
+  label: z.string().min(1).max(255),
+  x: z.number().min(0).max(100),
+  y: z.number().min(0).max(100),
+  unit: z.string().max(50).nullable(),
+  decimalPlaces: z.number().int().min(0).max(4),
+  thresholds: z.array(z.object({
+    min: z.number(),
+    max: z.number().nullable(),
+    color: z.string(),
+  })),
+  binding: z.object({
+    dataSourceId: z.string().uuid(),
+    queryBuilder: QueryBuilderSchema,
+    pollInterval: z.number().int().min(1),
+    transform: z.object({ expression: z.string() }).nullable(),
+  }).nullable(),
+});
+
+const PutTagsBody = z.object({
+  tags: z.array(TagUpsertSchema).max(500),
+});
+
+export async function PUT(
+  req: Request,
+  ctx: { params: Promise<{ id: string }> },
+): Promise<Response> {
+  const session = await auth();
+  if (!session?.user) return Response.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!hasRole(session.user.role, 'designer')) {
+    return Response.json({ error: 'forbidden' }, { status: 403 });
+  }
+
+  const { id: displayId } = await ctx.params;
+
+  let raw: unknown;
+  try {
+    raw = await req.json();
+  } catch {
+    return Response.json({ error: 'invalid_json' }, { status: 400 });
+  }
+
+  const parsed = PutTagsBody.safeParse(raw);
+  if (!parsed.success) {
+    return Response.json({ error: 'invalid_input', issues: parsed.error.flatten() }, { status: 400 });
+  }
+
+  const db = getDb();
+  await db.transaction(async (tx) => {
+    await tx.delete(tags).where(eq(tags.displayId, displayId));
+
+    if (parsed.data.tags.length > 0) {
+      await tx.insert(tags).values(
+        parsed.data.tags.map((t) => ({
+          id: t.id,
+          displayId,
+          label: t.label,
+          x: t.x,
+          y: t.y,
+          unit: t.unit,
+          decimalPlaces: t.decimalPlaces,
+          thresholds: t.thresholds,
+        })),
+      );
+
+      const tagsWithBinding = parsed.data.tags.filter((t) => t.binding !== null);
+      if (tagsWithBinding.length > 0) {
+        await tx.insert(tagBindings).values(
+          tagsWithBinding.map((t) => ({
+            tagId: t.id,
+            dataSourceId: t.binding!.dataSourceId,
+            queryBuilder: t.binding!.queryBuilder,
+            pollInterval: t.binding!.pollInterval,
+            transform: t.binding!.transform,
+          })),
+        );
+      }
+    }
+  });
+
+  return Response.json({ ok: true });
+}

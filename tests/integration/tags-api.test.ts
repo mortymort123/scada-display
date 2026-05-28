@@ -22,6 +22,7 @@ vi.mock('@/lib/data-source-manager', () => ({
 import { auth } from '@/lib/auth';
 import { GET as GET_DISPLAY } from '@/app/api/displays/[id]/route';
 import { GET, POST } from '@/app/api/displays/[id]/tags/route';
+import { PUT as PUT_TAGS } from '@/app/api/displays/[id]/tags/route';
 import { PUT, DELETE } from '@/app/api/tags/[id]/route';
 import { PUT as PUT_BINDING } from '@/app/api/tags/[id]/binding/route';
 import { POST as TEST_BINDING } from '@/app/api/tags/[id]/test/route';
@@ -252,5 +253,82 @@ describe('GET /api/displays/:id includes tags', () => {
     const body = await res.json();
     expect(body.tags).toHaveLength(1);
     expect(body.tags[0].label).toBe('Zone Temp');
+  });
+});
+
+describe('PUT /api/displays/:id/tags', () => {
+  beforeEach(() => startTestDb());
+
+  it('replaces all existing tags with the new payload', async () => {
+    const uid = await seedDesigner();
+    const did = await seedDisplay(uid);
+    const ctx = { params: Promise.resolve({ id: did }) };
+    await POST(req('POST', TAG_BODY), ctx);
+
+    const newTag = {
+      id: '00000000-0000-0000-0000-000000000001',
+      label: 'New Tag',
+      x: 50, y: 50,
+      unit: null, decimalPlaces: 1, thresholds: [],
+      binding: null,
+    };
+    const res = await PUT_TAGS(req('PUT', { tags: [newTag] }), ctx);
+    expect(res.status).toBe(200);
+
+    const getRes = await GET(req('GET'), ctx);
+    const body = await getRes.json();
+    expect(body).toHaveLength(1);
+    expect(body[0].label).toBe('New Tag');
+    expect(body[0].id).toBe('00000000-0000-0000-0000-000000000001');
+  });
+
+  it('deletes all tags when payload is empty', async () => {
+    const uid = await seedDesigner();
+    const did = await seedDisplay(uid);
+    const ctx = { params: Promise.resolve({ id: did }) };
+    await POST(req('POST', TAG_BODY), ctx);
+
+    const res = await PUT_TAGS(req('PUT', { tags: [] }), ctx);
+    expect(res.status).toBe(200);
+
+    const getRes = await GET(req('GET'), ctx);
+    expect(await getRes.json()).toEqual([]);
+  });
+
+  it('saves a tag with an embedded binding', async () => {
+    const uid = await seedDesigner();
+    const did = await seedDisplay(uid);
+    const dsId = await seedDataSource();
+    const ctx = { params: Promise.resolve({ id: did }) };
+
+    const tagWithBinding = {
+      id: '00000000-0000-0000-0000-000000000002',
+      label: 'Temp',
+      x: 10, y: 10,
+      unit: '°C', decimalPlaces: 1, thresholds: [],
+      binding: {
+        dataSourceId: dsId,
+        queryBuilder: { table: 'sr', valueColumn: 'v', timeColumn: 'ts', filterColumn: 'sid', filterValue: 'T1' },
+        pollInterval: 10,
+        transform: null,
+      },
+    };
+    const res = await PUT_TAGS(req('PUT', { tags: [tagWithBinding] }), ctx);
+    expect(res.status).toBe(200);
+
+    const getRes = await GET(req('GET'), ctx);
+    const body = await getRes.json();
+    expect(body[0].binding).not.toBeNull();
+    expect(body[0].binding.pollInterval).toBe(10);
+    expect(body[0].binding.dataSourceId).toBe(dsId);
+  });
+
+  it('returns 403 for viewer', async () => {
+    const uid = await seedDesigner('viewer');
+    const did = await seedDisplay(uid);
+    vi.mocked(auth).mockResolvedValueOnce({ user: { id: uid, role: 'viewer' } } as any);
+    const ctx = { params: Promise.resolve({ id: did }) };
+    const res = await PUT_TAGS(req('PUT', { tags: [] }), ctx);
+    expect(res.status).toBe(403);
   });
 });
