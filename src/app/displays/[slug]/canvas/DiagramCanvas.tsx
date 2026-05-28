@@ -288,11 +288,17 @@ function DiagramCanvasInner({
   );
 
   const handlePaneClick = useCallback(
-    () => {
+    (e: React.MouseEvent) => {
       setSelectedNodeId(null);
       setSelectedEdge(null);
+      if (activeTool === 'tag' && editMode) {
+        const pos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+        const { x, y } = pixelsToPercent(pos.x, pos.y, localCanvasWidth, localCanvasHeight);
+        placeTag(x, y);
+        setActiveTool('select');
+      }
     },
-    [],
+    [activeTool, editMode, screenToFlowPosition, localCanvasWidth, localCanvasHeight, placeTag],
   );
 
   async function handleSave() {
@@ -332,16 +338,6 @@ function DiagramCanvasInner({
     } catch { /* stay in edit mode on network error */ }
   }
 
-  const handleCanvasClick = useCallback(
-    (e: React.MouseEvent) => {
-      if (activeTool !== 'tag' || !editMode) return;
-      const pos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
-      const { x, y } = pixelsToPercent(pos.x, pos.y, localCanvasWidth, localCanvasHeight);
-      void placeTag(x, y);
-      setActiveTool('select');
-    },
-    [activeTool, editMode, screenToFlowPosition, localCanvasWidth, localCanvasHeight, placeTag],
-  );
 
   async function handleImagePicked(file: File) {
     setUploadStatus('uploading');
@@ -432,8 +428,9 @@ function DiagramCanvasInner({
           {isDesigner && (
             <button
               onClick={editMode ? handleSave : onEnterEdit}
+              disabled={saveStatus === 'saving'}
               className={`rounded px-2 py-1 text-xs font-medium transition-colors ${
-                editMode ? 'bg-blue-600 text-white hover:bg-blue-700' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                editMode ? 'bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
               }`}
             >
               {editMode ? 'Save' : 'Edit'}
@@ -448,7 +445,6 @@ function DiagramCanvasInner({
         onMouseDown={onPaneMouseDown}
         onMouseMove={onPaneMouseMove}
         onMouseUp={onPaneMouseUp}
-        onClick={handleCanvasClick}
       >
         <ReactFlow
           nodes={nodes}
