@@ -15,7 +15,6 @@ import {
   type Connection,
   type NodeMouseHandler,
   type EdgeMouseHandler,
-  type OnNodeDrag,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { v4 as uuid } from 'uuid';
@@ -27,7 +26,7 @@ import { EditorToolbar, type ActiveTool } from './EditorToolbar';
 import { PropertyPanel } from './PropertyPanel';
 import { DisplaySettingsPanel } from './DisplaySettingsPanel';
 import { useCanvasSave } from './useCanvasSave';
-import { dbElementToNode, dbConnectorToEdge, dbTagToNode, type ElementNodeData, type TagRow } from '@/lib/canvas/db-to-flow';
+import { dbElementToNode, dbConnectorToEdge, dbTagToNode, type ElementNodeData, type TagRow, type TagNodeData } from '@/lib/canvas/db-to-flow';
 import { pixelsToPercent } from '@/lib/canvas/percent-convert';
 import { SHAPE_TYPES, type ShapeType } from '@/lib/canvas/shape-paths';
 import type { DisplayElement, DisplayConnector } from '@/lib/db/schema';
@@ -44,7 +43,8 @@ interface DiagramCanvasProps {
   canvasHeight: number;
   userRole: string;
   editMode: boolean;
-  onToggleEdit: () => void;
+  onEnterEdit: () => void;
+  onSaveComplete: () => void;
 }
 
 function DiagramCanvasInner({
@@ -55,13 +55,14 @@ function DiagramCanvasInner({
   canvasHeight,
   userRole,
   editMode,
-  onToggleEdit,
+  onEnterEdit,
+  onSaveComplete,
 }: DiagramCanvasProps) {
   const isDesigner = userRole === 'designer' || userRole === 'admin';
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [activeTool, setActiveTool] = useState<ActiveTool>('select');
-  const [selectedNode, setSelectedNode] = useState<Node<ElementNodeData> | null>(null);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<Edge | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<'idle' | 'uploading' | 'error'>('idle');
@@ -70,6 +71,8 @@ function DiagramCanvasInner({
   const [localDesc, setLocalDesc] = useState(displayDescription);
   const [localCanvasWidth, setLocalCanvasWidth] = useState(canvasWidth);
   const [localCanvasHeight, setLocalCanvasHeight] = useState(canvasHeight);
+
+  const selectedNode = (nodes.find((n) => n.id === selectedNodeId) ?? null) as Node<ElementNodeData> | null;
 
   const router = useRouter();
 
@@ -83,7 +86,7 @@ function DiagramCanvasInner({
   const globalMouseUpRef = useRef<((e: MouseEvent) => void) | null>(null);
 
   const { screenToFlowPosition } = useReactFlow();
-  const { saveStatus, scheduleSave } = useCanvasSave(displayId, localCanvasWidth, localCanvasHeight);
+  const { saveStatus, save } = useCanvasSave(displayId, localCanvasWidth, localCanvasHeight);
   const hasLoadedRef = useRef(false);
 
   useEffect(() => {
@@ -136,12 +139,6 @@ function DiagramCanvasInner({
     );
   }, [localCanvasWidth, localCanvasHeight, setNodes]);
 
-  useEffect(() => {
-    if (!editMode || !hasLoadedRef.current) return;
-    scheduleSave(nodes, edges);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nodes, edges, editMode]);
-
   const onConnect = useCallback(
     (connection: Connection) => {
       setEdges((es) => addEdge({ ...connection, id: uuid() }, es));
@@ -149,15 +146,38 @@ function DiagramCanvasInner({
     [setEdges],
   );
 
+  const placeTag = useCallback(
+    (xPct: number, yPct: number) => {
+      const x = Math.min(100, Math.max(0, xPct));
+      const y = Math.min(100, Math.max(0, yPct));
+      const newTag: TagRow = {
+        id: uuid(),
+        label: 'New Tag',
+        x,
+        y,
+        unit: null,
+        decimalPlaces: 1,
+        thresholds: [],
+        binding: null,
+      };
+      setNodes((nds) => [...nds, dbTagToNode(newTag, localCanvasWidth, localCanvasHeight)]);
+    },
+    [localCanvasWidth, localCanvasHeight, setNodes],
+  );
+
   const onNodeClick: NodeMouseHandler = useCallback(
     (_e, node) => {
-      if (node.id === BACKGROUND_NODE_ID) return;
+      if (node.id === BACKGROUND_NODE_ID) {
+        setSelectedNodeId(null);
+        setSelectedEdge(null);
+        return;
+      }
       if (activeTool === 'delete') {
         setNodes((ns) => ns.filter((n) => n.id !== node.id));
         setEdges((es) => es.filter((e) => e.source !== node.id && e.target !== node.id));
-        setSelectedNode(null);
-      } else {
-        setSelectedNode(node as Node<ElementNodeData>);
+        setSelectedNodeId(null);
+      } else if (activeTool !== 'tag') {
+        setSelectedNodeId(node.id);
         setSelectedEdge(null);
       }
     },
@@ -171,7 +191,7 @@ function DiagramCanvasInner({
         setSelectedEdge(null);
       } else {
         setSelectedEdge(edge);
-        setSelectedNode(null);
+        setSelectedNodeId(null);
       }
     },
     [activeTool, setEdges],
@@ -184,7 +204,7 @@ function DiagramCanvasInner({
       if (selectedNode) {
         setNodes((ns) => ns.filter((n) => n.id !== selectedNode.id));
         setEdges((es) => es.filter((e) => e.source !== selectedNode.id && e.target !== selectedNode.id));
-        setSelectedNode(null);
+        setSelectedNodeId(null);
       }
       if (selectedEdge) {
         setEdges((es) => es.filter((e) => e.id !== selectedEdge.id));
@@ -261,58 +281,64 @@ function DiagramCanvasInner({
         style: { width: w, height: h },
       };
       setNodes((ns) => ns.filter((n) => n.id !== ghostId).concat(newNode));
-      setSelectedNode(newNode);
+      setSelectedNodeId(finalId);
       setActiveTool('select');
     },
     [screenToFlowPosition, setNodes],
   );
 
-  const placeTag = useCallback(
-    async (xPct: number, yPct: number) => {
-      try {
-        const res = await fetch(`/api/displays/${displayId}/tags`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ label: 'New Tag', x: xPct, y: yPct }),
-        });
-        if (!res.ok) return;
-        const tag: TagRow & { binding: null } = await res.json();
-        setNodes((nds) => [...nds, dbTagToNode(tag, localCanvasWidth, localCanvasHeight)]);
-      } catch { /* silent */ }
-    },
-    [displayId, localCanvasWidth, localCanvasHeight, setNodes],
-  );
-
-  const onNodeDragStop: OnNodeDrag = useCallback(
-    async (_: React.MouseEvent, node: Node) => {
-      if (node.type !== 'tag') return;
-      const { x, y } = pixelsToPercent(
-        node.position.x,
-        node.position.y,
-        localCanvasWidth,
-        localCanvasHeight,
-      );
-      try {
-        await fetch(`/api/tags/${node.id}`, {
-          method: 'PUT',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ x, y }),
-        });
-      } catch { /* silent — position restores on reload */ }
-    },
-    [localCanvasWidth, localCanvasHeight],
-  );
-
   const handlePaneClick = useCallback(
-    (e: React.MouseEvent) => {
-      setSelectedNode(null);
+    () => {
+      setSelectedNodeId(null);
       setSelectedEdge(null);
-      if (activeTool === 'tag' && editMode) {
-        const pos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
-        const { x, y } = pixelsToPercent(pos.x, pos.y, localCanvasWidth, localCanvasHeight);
-        void placeTag(x, y);
-        setActiveTool('select');
-      }
+    },
+    [],
+  );
+
+  async function handleSave() {
+    const elementsOk = await save(nodes, edges);
+    if (!elementsOk) return;
+
+    const tagNodes = nodes.filter((n) => n.type === 'tag');
+    const tagsPayload = tagNodes.map((n) => {
+      const d = n.data as TagNodeData;
+      const pos = pixelsToPercent(n.position.x, n.position.y, localCanvasWidth, localCanvasHeight);
+      return {
+        id: n.id,
+        label: d.label,
+        x: pos.x,
+        y: pos.y,
+        unit: d.unit ?? null,
+        decimalPlaces: d.decimalPlaces,
+        thresholds: d.thresholds,
+        binding: d.binding
+          ? {
+              dataSourceId: d.binding.dataSourceId,
+              queryBuilder: d.binding.queryBuilder,
+              pollInterval: d.binding.pollInterval,
+              transform: d.binding.transform,
+            }
+          : null,
+      };
+    });
+
+    try {
+      const res = await fetch(`/api/displays/${displayId}/tags`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ tags: tagsPayload }),
+      });
+      if (res.ok) onSaveComplete();
+    } catch { /* stay in edit mode on network error */ }
+  }
+
+  const handleCanvasClick = useCallback(
+    (e: React.MouseEvent) => {
+      if (activeTool !== 'tag' || !editMode) return;
+      const pos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+      const { x, y } = pixelsToPercent(pos.x, pos.y, localCanvasWidth, localCanvasHeight);
+      void placeTag(x, y);
+      setActiveTool('select');
     },
     [activeTool, editMode, screenToFlowPosition, localCanvasWidth, localCanvasHeight, placeTag],
   );
@@ -382,7 +408,7 @@ function DiagramCanvasInner({
   }, [displayId, editMode]);
 
   const canvasStyle: React.CSSProperties =
-    editMode && SHAPE_TYPES.includes(activeTool as ShapeType)
+    editMode && (SHAPE_TYPES.includes(activeTool as ShapeType) || activeTool === 'tag')
       ? { cursor: 'crosshair' }
       : activeTool === 'delete'
       ? { cursor: 'not-allowed' }
@@ -405,12 +431,12 @@ function DiagramCanvasInner({
           )}
           {isDesigner && (
             <button
-              onClick={onToggleEdit}
+              onClick={editMode ? handleSave : onEnterEdit}
               className={`rounded px-2 py-1 text-xs font-medium transition-colors ${
-                editMode ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                editMode ? 'bg-blue-600 text-white hover:bg-blue-700' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
               }`}
             >
-              {editMode ? 'Editing' : 'Edit'}
+              {editMode ? 'Save' : 'Edit'}
             </button>
           )}
         </div>
@@ -422,6 +448,7 @@ function DiagramCanvasInner({
         onMouseDown={onPaneMouseDown}
         onMouseMove={onPaneMouseMove}
         onMouseUp={onPaneMouseUp}
+        onClick={handleCanvasClick}
       >
         <ReactFlow
           nodes={nodes}
@@ -431,7 +458,6 @@ function DiagramCanvasInner({
           onConnect={onConnect}
           onNodeClick={onNodeClick}
           onEdgeClick={onEdgeClick}
-          onNodeDragStop={onNodeDragStop}
           onPaneClick={handlePaneClick}
           nodeTypes={nodeTypes}
           connectionMode={ConnectionMode.Loose}
@@ -453,6 +479,7 @@ function DiagramCanvasInner({
             onMouseDown={(e) => e.stopPropagation()}
             onMouseMove={(e) => e.stopPropagation()}
             onMouseUp={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
           >
             <EditorToolbar
               activeTool={activeTool}

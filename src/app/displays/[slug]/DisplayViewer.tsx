@@ -49,7 +49,8 @@ export default function DisplayViewer({ slug, userRole }: Props) {
       canvasHeight={display.diagramHeight ?? 1080}
       userRole={userRole}
       editMode={editMode}
-      onToggleEdit={() => setEditMode((e) => !e)}
+      onEnterEdit={() => setEditMode(true)}
+      onSaveComplete={() => setEditMode(false)}
     />
   );
 }
