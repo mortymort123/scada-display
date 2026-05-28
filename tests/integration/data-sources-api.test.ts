@@ -8,6 +8,7 @@ vi.mock('@/lib/auth', () => ({
 vi.mock('@/lib/data-source-manager', () => ({
   dataSourceManager: {
     testConnection: vi.fn().mockResolvedValue(undefined),
+    testWithConfig: vi.fn().mockResolvedValue(undefined),
     destroyPool: vi.fn(),
   },
 }));
@@ -20,6 +21,7 @@ import {
   DELETE as DELETE_ONE,
 } from '@/app/api/admin/data-sources/[id]/route';
 import { POST as TEST_CONN } from '@/app/api/admin/data-sources/[id]/test/route';
+import { POST as TEST_ANON } from '@/app/api/admin/data-sources/test/route';
 
 async function seedAdmin() {
   const { pool } = await startTestDb();
@@ -202,5 +204,42 @@ describe('POST /api/admin/data-sources/:id/test', () => {
     const body = await res.json();
     expect(body.ok).toBe(false);
     expect(body.error).toBe('connection refused');
+  });
+});
+
+describe('POST /api/admin/data-sources/test', () => {
+  beforeEach(() => startTestDb());
+
+  it('returns ok:true when testWithConfig succeeds', async () => {
+    await seedAdmin();
+    const body = { host: 'h', port: 5432, database: 'd', username: 'u', password: 'pw', sslMode: 'require' };
+    const res = await TEST_ANON(req('POST', body));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+  });
+
+  it('returns ok:false with HTTP 200 when testWithConfig throws', async () => {
+    await seedAdmin();
+    const { dataSourceManager: dsm } = await import('@/lib/data-source-manager');
+    vi.mocked(dsm.testWithConfig).mockRejectedValueOnce(new Error('connect timeout'));
+    const body = { host: 'bad', port: 5432, database: 'd', username: 'u', password: 'pw', sslMode: 'require' };
+    const res = await TEST_ANON(req('POST', body));
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.ok).toBe(false);
+    expect(json.error).toBe('connect timeout');
+  });
+
+  it('returns 403 for designer', async () => {
+    vi.mocked(auth).mockResolvedValueOnce({ user: { id: 'x', role: 'designer' } } as any);
+    const body = { host: 'h', port: 5432, database: 'd', username: 'u', password: 'pw', sslMode: 'require' };
+    const res = await TEST_ANON(req('POST', body));
+    expect(res.status).toBe(403);
+  });
+
+  it('returns 400 when password is missing', async () => {
+    await seedAdmin();
+    const res = await TEST_ANON(req('POST', { host: 'h', port: 5432, database: 'd', username: 'u', sslMode: 'require' }));
+    expect(res.status).toBe(400);
   });
 });

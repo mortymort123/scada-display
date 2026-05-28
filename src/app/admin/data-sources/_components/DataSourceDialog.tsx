@@ -51,11 +51,20 @@ export function DataSourceDialog({ existing, onClose, onSaved }: Props) {
   }
 
   async function testConn() {
-    if (!existing) return;
     setTestResult('Testing…');
-    const res = await fetch(`/api/admin/data-sources/${existing.id}/test`, { method: 'POST' });
-    const json = await res.json();
-    setTestResult(json.ok ? '✓ Connected' : `✗ ${json.error}`);
+    if (existing) {
+      const res = await fetch(`/api/admin/data-sources/${existing.id}/test`, { method: 'POST' });
+      const json = await res.json();
+      setTestResult(json.ok ? '✓ Connected' : `✗ ${json.error}`);
+    } else {
+      const res = await fetch('/api/admin/data-sources/test', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(form),
+      });
+      const json = await res.json();
+      setTestResult(json.ok ? '✓ Connected' : `✗ ${json.error}`);
+    }
   }
 
   const fields: Array<{ key: string; label: string; type?: string; min?: number; options?: string[] }> = [
@@ -101,9 +110,13 @@ export function DataSourceDialog({ existing, onClose, onSaved }: Props) {
             </button>
             <button onClick={onClose} className="rounded border px-3 py-1.5 text-sm text-gray-700">Cancel</button>
           </div>
-          {existing && (
-            <button onClick={testConn} className="rounded border px-3 py-1.5 text-sm text-gray-600">Test connection</button>
-          )}
+          <button
+            onClick={testConn}
+            disabled={!existing && !form.password}
+            className="rounded border px-3 py-1.5 text-sm text-gray-600 disabled:opacity-40"
+          >
+            Test connection
+          </button>
         </div>
       </div>
     </div>
