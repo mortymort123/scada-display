@@ -7,6 +7,7 @@ const Body = z.object({
   host: z.string().min(1),
   port: z.number().int().min(1).max(65535),
   database: z.string().min(1),
+  schema: z.string().optional(),
   username: z.string().min(1),
   password: z.string().min(1),
   sslMode: z.enum(['disable', 'require', 'verify-full']),
