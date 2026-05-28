@@ -167,10 +167,16 @@ function DiagramCanvasInner({
   );
 
   const onNodeClick: NodeMouseHandler = useCallback(
-    (_e, node) => {
+    (e, node) => {
       if (node.id === BACKGROUND_NODE_ID) {
         setSelectedNodeId(null);
         setSelectedEdge(null);
+        if (activeTool === 'tag' && editMode) {
+          const pos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+          const { x, y } = pixelsToPercent(pos.x, pos.y, localCanvasWidth, localCanvasHeight);
+          placeTag(x, y);
+          setActiveTool('select');
+        }
         return;
       }
       if (activeTool === 'delete') {
@@ -182,7 +188,7 @@ function DiagramCanvasInner({
         setSelectedEdge(null);
       }
     },
-    [activeTool, setNodes, setEdges],
+    [activeTool, editMode, screenToFlowPosition, localCanvasWidth, localCanvasHeight, placeTag, setNodes, setEdges],
   );
 
   const onEdgeClick: EdgeMouseHandler = useCallback(
@@ -289,17 +295,11 @@ function DiagramCanvasInner({
   );
 
   const handlePaneClick = useCallback(
-    (e: React.MouseEvent) => {
+    () => {
       setSelectedNodeId(null);
       setSelectedEdge(null);
-      if (activeTool === 'tag' && editMode) {
-        const pos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
-        const { x, y } = pixelsToPercent(pos.x, pos.y, localCanvasWidth, localCanvasHeight);
-        placeTag(x, y);
-        setActiveTool('select');
-      }
     },
-    [activeTool, editMode, screenToFlowPosition, localCanvasWidth, localCanvasHeight, placeTag],
+    [],
   );
 
   async function handleSave() {

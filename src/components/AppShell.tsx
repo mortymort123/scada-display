@@ -20,9 +20,14 @@ export default function AppShell({
             Displays
           </Link>
           {user.role === 'admin' && (
-            <Link href="/admin/users" className="hover:underline">
-              Admin
-            </Link>
+            <>
+              <Link href="/admin/users" className="hover:underline">
+                Users
+              </Link>
+              <Link href="/admin/data-sources" className="hover:underline">
+                Data Sources
+              </Link>
+            </>
           )}
           <span className="rounded bg-gray-100 px-2 py-0.5 text-xs uppercase">{user.role}</span>
           <span>{user.name}</span>

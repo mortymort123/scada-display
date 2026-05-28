@@ -125,6 +125,7 @@ export function dbTagToNode(
       thresholds: (tag.thresholds as TagNodeData['thresholds']) ?? [],
       binding: tag.binding,
     } satisfies TagNodeData,
+    zIndex: 10,
     draggable: true,
     selectable: true,
   };
