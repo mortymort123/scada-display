@@ -336,6 +336,65 @@ describe('PUT /api/displays/:id/tags', () => {
   });
 });
 
+describe('PUT /api/tags/:id/binding — unitConfig and enumMap', () => {
+  beforeEach(() => startTestDb());
+
+  it('saves and returns unitConfig on a binding', async () => {
+    const uid = await seedDesigner();
+    const did = await seedDisplay(uid);
+    const dsId = await seedDataSource();
+    const created = await (await POST(req('POST', TAG_BODY), { params: Promise.resolve({ id: did }) })).json();
+    const ctx = { params: Promise.resolve({ id: created.id }) };
+
+    const bindingBody = {
+      dataSourceId: dsId,
+      queryBuilder: { table: 'sr', valueColumn: 'v', timeColumn: 'ts', filterColumn: 'sid', filterValue: 'T1' },
+      pollInterval: 5,
+      unitConfig: { category: 'temperature', detail: 'celsius', decimals: 1 },
+    };
+    const res = await PUT_BINDING(req('PUT', bindingBody), ctx);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.unitConfig).toEqual({ category: 'temperature', detail: 'celsius', decimals: 1 });
+  });
+
+  it('saves and returns enumMap on a binding', async () => {
+    const uid = await seedDesigner();
+    const did = await seedDisplay(uid);
+    const dsId = await seedDataSource();
+    const created = await (await POST(req('POST', TAG_BODY), { params: Promise.resolve({ id: did }) })).json();
+    const ctx = { params: Promise.resolve({ id: created.id }) };
+
+    const bindingBody = {
+      dataSourceId: dsId,
+      queryBuilder: { table: 'sr', valueColumn: 'v', timeColumn: 'ts', filterColumn: 'sid', filterValue: 'T1' },
+      pollInterval: 5,
+      enumMap: { '0': 'Stopped', '1': 'Running', '2': 'Fault' },
+    };
+    const res = await PUT_BINDING(req('PUT', bindingBody), ctx);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.enumMap).toEqual({ '0': 'Stopped', '1': 'Running', '2': 'Fault' });
+  });
+
+  it('returns 400 for unitConfig missing category', async () => {
+    const uid = await seedDesigner();
+    const did = await seedDisplay(uid);
+    const dsId = await seedDataSource();
+    const created = await (await POST(req('POST', TAG_BODY), { params: Promise.resolve({ id: did }) })).json();
+    const ctx = { params: Promise.resolve({ id: created.id }) };
+
+    const bindingBody = {
+      dataSourceId: dsId,
+      queryBuilder: { table: 'sr', valueColumn: 'v', timeColumn: 'ts', filterColumn: 'sid', filterValue: 'T1' },
+      pollInterval: 5,
+      unitConfig: { detail: 'celsius' }, // missing category
+    };
+    const res = await PUT_BINDING(req('PUT', bindingBody), ctx);
+    expect(res.status).toBe(400);
+  });
+});
+
 describe('POST /api/tags/test (body-supplied config)', () => {
   beforeEach(() => startTestDb());
 

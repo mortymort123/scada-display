@@ -18,6 +18,14 @@ const BindingBody = z.object({
   }),
   pollInterval: z.number().int().min(1).default(5),
   transform: z.object({ expression: z.string().min(1) }).nullable().optional(),
+  unitConfig: z.object({
+    category: z.string().min(1),
+    detail: z.string().min(1),
+    decimals: z.number().int().min(0).max(6).optional(),
+    prefix: z.string().max(20).optional(),
+    suffix: z.string().max(20).optional(),
+  }).nullable().optional(),
+  enumMap: z.record(z.string(), z.string()).nullable().optional(),
 });
 
 export async function PUT(
@@ -53,7 +61,15 @@ export async function PUT(
   // Atomic upsert — no race condition between read and write
   const [result] = await db
     .insert(tagBindings)
-    .values({ tagId, ...parsed.data, transform: parsed.data.transform ?? null })
+    .values({
+      tagId,
+      dataSourceId: parsed.data.dataSourceId,
+      queryBuilder: parsed.data.queryBuilder,
+      pollInterval: parsed.data.pollInterval,
+      transform: parsed.data.transform ?? null,
+      unitConfig: parsed.data.unitConfig ?? null,
+      enumMap: parsed.data.enumMap ?? null,
+    })
     .onConflictDoUpdate({
       target: tagBindings.tagId,
       set: {
@@ -61,6 +77,8 @@ export async function PUT(
         queryBuilder: parsed.data.queryBuilder,
         pollInterval: parsed.data.pollInterval,
         transform: parsed.data.transform ?? null,
+        unitConfig: parsed.data.unitConfig ?? null,
+        enumMap: parsed.data.enumMap ?? null,
       },
     })
     .returning();
