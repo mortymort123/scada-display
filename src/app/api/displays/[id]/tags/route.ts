@@ -85,12 +85,14 @@ const UnitConfigSchema = z.object({
   suffix: z.string().max(20).optional(),
 }).nullable();
 
+const identifier = z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_.]*$/).min(1).max(128);
+
 const QueryBuilderSchema = z.object({
-  table: z.string(),
-  valueColumn: z.string(),
-  timeColumn: z.string(),
-  filterColumn: z.string(),
-  filterValue: z.string(),
+  table: identifier,
+  valueColumn: identifier,
+  timeColumn: identifier,
+  filterColumn: identifier,
+  filterValue: z.string().min(1).max(500),
 });
 
 const TagUpsertSchema = z.object({
@@ -107,7 +109,7 @@ const TagUpsertSchema = z.object({
     dataSourceId: z.string().uuid(),
     queryBuilder: QueryBuilderSchema,
     pollInterval: z.number().int().min(1),
-    transform: z.object({ expression: z.string() }).nullable(),
+    transform: z.object({ expression: z.string().min(1) }).nullable(),
     unitConfig: UnitConfigSchema.optional(),
     enumMap: z.record(z.string(), z.string()).nullable().optional(),
   }).nullable(),
