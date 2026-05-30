@@ -9,6 +9,7 @@ interface DisplayData {
   description: string | null;
   diagramWidth: number | null;
   diagramHeight: number | null;
+  refreshInterval: number;
   status: string;
 }
 
@@ -47,6 +48,7 @@ export default function DisplayViewer({ slug, userRole }: Props) {
       displayDescription={display.description ?? ''}
       canvasWidth={display.diagramWidth ?? 1920}
       canvasHeight={display.diagramHeight ?? 1080}
+      refreshInterval={display.refreshInterval ?? 10}
       userRole={userRole}
       editMode={editMode}
       onEnterEdit={() => setEditMode(true)}

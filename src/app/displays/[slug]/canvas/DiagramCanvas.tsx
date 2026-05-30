@@ -41,6 +41,7 @@ interface DiagramCanvasProps {
   displayDescription: string;
   canvasWidth: number;
   canvasHeight: number;
+  refreshInterval: number;
   userRole: string;
   editMode: boolean;
   onEnterEdit: () => void;
@@ -53,6 +54,7 @@ function DiagramCanvasInner({
   displayDescription,
   canvasWidth,
   canvasHeight,
+  refreshInterval,
   userRole,
   editMode,
   onEnterEdit,
@@ -71,11 +73,19 @@ function DiagramCanvasInner({
   const [localDesc, setLocalDesc] = useState(displayDescription);
   const [localCanvasWidth, setLocalCanvasWidth] = useState(canvasWidth);
   const [localCanvasHeight, setLocalCanvasHeight] = useState(canvasHeight);
+  const [viewerInterval, setViewerInterval] = useState<number>(() => {
+    if (typeof window !== 'undefined') {
+      const stored = sessionStorage.getItem(`refresh-interval:${displayId}`);
+      return stored ? parseInt(stored, 10) : refreshInterval;
+    }
+    return refreshInterval;
+  });
 
   const selectedNode = (nodes.find((n) => n.id === selectedNodeId) ?? null) as Node<ElementNodeData> | null;
 
   const router = useRouter();
 
+  const socketRef = useRef<ReturnType<typeof io> | null>(null);
   const drawingRef = useRef<{
     isDrawing: boolean;
     startX: number;
@@ -379,7 +389,8 @@ function DiagramCanvasInner({
   useEffect(() => {
     if (editMode) return;
     const socket = io({ path: '/api/realtime' });
-    socket.emit('subscribe', { displayId });
+    socketRef.current = socket;
+    socket.emit('subscribe', { displayId, refreshInterval: viewerInterval });
 
     socket.on('batch_update', ({ updates }: { updates: Array<{ tagId: string; value: unknown; quality: string }> }) => {
       setNodes((nds) =>
@@ -405,6 +416,7 @@ function DiagramCanvasInner({
     return () => {
       socket.emit('unsubscribe', { displayId });
       socket.disconnect();
+      socketRef.current = null;
     };
   }, [displayId, editMode]);
 
@@ -502,17 +514,50 @@ function DiagramCanvasInner({
             description={localDesc}
             canvasWidth={localCanvasWidth}
             canvasHeight={localCanvasHeight}
+            refreshInterval={refreshInterval}
             userRole={userRole}
             onClose={() => setSettingsOpen(false)}
-            onSaved={({ name, description, canvasWidth, canvasHeight }) => {
+            onSaved={({ name, description, canvasWidth, canvasHeight, refreshInterval: ri }) => {
               setLocalName(name);
               setLocalDesc(description);
               setLocalCanvasWidth(canvasWidth);
               setLocalCanvasHeight(canvasHeight);
+              setViewerInterval(ri);
               setSettingsOpen(false);
             }}
             onDeleted={() => router.push('/displays')}
           />
+        )}
+
+        {!editMode && (
+          <div className="absolute top-3 right-3 z-50 flex items-center gap-2 rounded-lg border bg-white px-3 py-1.5 shadow-sm text-xs text-gray-700">
+            <span>Refresh:</span>
+            <select
+              className="rounded border px-1 py-0.5 text-xs"
+              value={String(viewerInterval)}
+              onChange={(e) => {
+                const val = parseInt(e.target.value, 10);
+                setViewerInterval(val);
+                if (typeof window !== 'undefined') {
+                  sessionStorage.setItem(`refresh-interval:${displayId}`, String(val));
+                }
+                socketRef.current?.emit('setRefreshInterval', { displayId, interval: val });
+              }}>
+              <option value="1">1s</option>
+              <option value="5">5s</option>
+              <option value="10">10s</option>
+              <option value="30">30s</option>
+              <option value="60">1m</option>
+              <option value="300">5m</option>
+              <option value="0">Off</option>
+            </select>
+            <button
+              className="rounded border px-2 py-0.5 hover:bg-gray-50"
+              title="Refresh now"
+              onClick={() => socketRef.current?.emit('refreshNow', { displayId })}>
+              ↺
+            </button>
+          </div>
         )}
       </div>
     </div>

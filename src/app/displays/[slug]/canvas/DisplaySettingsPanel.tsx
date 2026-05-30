@@ -8,9 +8,10 @@ interface DisplaySettingsPanelProps {
   description: string;
   canvasWidth: number;
   canvasHeight: number;
+  refreshInterval: number;
   userRole: string;
   onClose: () => void;
-  onSaved: (updates: { name: string; description: string; canvasWidth: number; canvasHeight: number }) => void;
+  onSaved: (updates: { name: string; description: string; canvasWidth: number; canvasHeight: number; refreshInterval: number }) => void;
   onDeleted: () => void;
 }
 
@@ -20,6 +21,7 @@ export function DisplaySettingsPanel({
   description,
   canvasWidth,
   canvasHeight,
+  refreshInterval,
   userRole,
   onClose,
   onSaved,
@@ -29,6 +31,7 @@ export function DisplaySettingsPanel({
   const [desc, setDesc] = useState(description);
   const [width, setWidth] = useState(String(canvasWidth));
   const [height, setHeight] = useState(String(canvasHeight));
+  const [intervalVal, setIntervalVal] = useState(String(refreshInterval));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -41,18 +44,20 @@ export function DisplaySettingsPanel({
     e.preventDefault();
     const w = parseInt(width, 10);
     const h = parseInt(height, 10);
+    const ri = parseInt(intervalVal, 10);
     if (isNaN(w) || w < 100 || w > 10000) { setError('Width must be between 100 and 10,000'); return; }
     if (isNaN(h) || h < 100 || h > 10000) { setError('Height must be between 100 and 10,000'); return; }
+    if (isNaN(ri) || ri < 1 || ri > 3600) { setError('Refresh interval must be between 1 and 3600 seconds'); return; }
     setSaving(true);
     setError(null);
     try {
       const res = await fetch(`/api/displays/${displayId}`, {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name, description: desc || undefined, canvasWidth: w, canvasHeight: h }),
+        body: JSON.stringify({ name, description: desc || undefined, canvasWidth: w, canvasHeight: h, refreshInterval: ri }),
       });
       if (!res.ok) { setError('Failed to save settings'); return; }
-      onSaved({ name, description: desc, canvasWidth: w, canvasHeight: h });
+      onSaved({ name, description: desc, canvasWidth: w, canvasHeight: h, refreshInterval: ri });
     } finally {
       setSaving(false);
     }
@@ -126,6 +131,18 @@ export function DisplaySettingsPanel({
             max={10000}
             value={height}
             onChange={(e) => setHeight(e.target.value)}
+            className="w-full rounded border border-gray-200 px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
+          />
+        </div>
+
+        <div className="space-y-1">
+          <label className="text-xs text-gray-500">Default refresh interval (s)</label>
+          <input
+            type="number"
+            min={1}
+            max={3600}
+            value={intervalVal}
+            onChange={(e) => setIntervalVal(e.target.value)}
             className="w-full rounded border border-gray-200 px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
           />
         </div>
