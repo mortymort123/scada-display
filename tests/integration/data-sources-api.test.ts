@@ -169,8 +169,8 @@ describe('DELETE /api/admin/data-sources/:id', () => {
       [display.id],
     );
     await pool.query(
-      `INSERT INTO scada_app.tag_bindings (tag_id, data_source_id, query_builder, poll_interval)
-       VALUES ($1, $2, '{"table":"t","valueColumn":"v","timeColumn":"ts","filterColumn":"f","filterValue":"x"}'::jsonb, 5)`,
+      `INSERT INTO scada_app.tag_bindings (tag_id, data_source_id, query_builder, query_mode)
+       VALUES ($1, $2, '{"table":"t","valueColumn":"v","timeColumn":"ts","filterColumn":"f","filterValue":"x"}'::jsonb, 'builder')`,
       [tag.id, created.id],
     );
     const ctx = { params: Promise.resolve({ id: created.id }) };

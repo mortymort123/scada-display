@@ -147,6 +147,7 @@ describe('PUT /api/tags/:id/binding', () => {
     const created = await (await POST(req('POST', TAG_BODY), { params: Promise.resolve({ id: did }) })).json();
     const ctx = { params: Promise.resolve({ id: created.id }) };
     const bindingBody = {
+      queryMode: 'builder',
       dataSourceId: dsId,
       queryBuilder: {
         table: 'sensor_readings',
@@ -155,13 +156,11 @@ describe('PUT /api/tags/:id/binding', () => {
         filterColumn: 'sensor_id',
         filterValue: 'TEMP-001',
       },
-      pollInterval: 5,
     };
     const res = await PUT_BINDING(req('PUT', bindingBody), ctx);
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.dataSourceId).toBe(dsId);
-    expect(body.pollInterval).toBe(5);
   });
 });
 
@@ -175,9 +174,9 @@ describe('POST /api/tags/:id/test', () => {
     const created = await (await POST(req('POST', TAG_BODY), { params: Promise.resolve({ id: did }) })).json();
     const tagCtx = { params: Promise.resolve({ id: created.id }) };
     await PUT_BINDING(req('PUT', {
+      queryMode: 'builder',
       dataSourceId: dsId,
       queryBuilder: { table: 'sr', valueColumn: 'v', timeColumn: 'ts', filterColumn: 'sid', filterValue: 'T1' },
-      pollInterval: 5,
     }), tagCtx);
     const res = await TEST_BINDING(req('POST'), tagCtx);
     expect(res.status).toBe(200);
@@ -196,15 +195,13 @@ describe('PUT /api/tags/:id/binding — upsert', () => {
     const created = await (await POST(req('POST', TAG_BODY), { params: Promise.resolve({ id: did }) })).json();
     const ctx = { params: Promise.resolve({ id: created.id }) };
     const bindingBase = {
+      queryMode: 'builder',
       dataSourceId: dsId,
       queryBuilder: { table: 'sr', valueColumn: 'v', timeColumn: 'ts', filterColumn: 'sid', filterValue: 'T1' },
-      pollInterval: 5,
     };
     await PUT_BINDING(req('PUT', bindingBase), ctx);
-    const res2 = await PUT_BINDING(req('PUT', { ...bindingBase, pollInterval: 10 }), ctx);
+    const res2 = await PUT_BINDING(req('PUT', { ...bindingBase }), ctx);
     expect(res2.status).toBe(200);
-    const body = await res2.json();
-    expect(body.pollInterval).toBe(10);
     // Verify only one binding row exists
     const { pool } = await startTestDb();
     const { rows } = await pool.query<{ count: string }>(
@@ -309,8 +306,8 @@ describe('PUT /api/displays/:id/tags', () => {
       thresholds: [],
       binding: {
         dataSourceId: dsId,
+        queryMode: 'builder',
         queryBuilder: { table: 'sr', valueColumn: 'v', timeColumn: 'ts', filterColumn: 'sid', filterValue: 'T1' },
-        pollInterval: 10,
         transform: null,
         unitConfig: null,
         enumMap: null,
@@ -322,7 +319,6 @@ describe('PUT /api/displays/:id/tags', () => {
     const getRes = await GET(req('GET'), ctx);
     const body = await getRes.json();
     expect(body[0].binding).not.toBeNull();
-    expect(body[0].binding.pollInterval).toBe(10);
     expect(body[0].binding.dataSourceId).toBe(dsId);
   });
 
@@ -347,9 +343,9 @@ describe('PUT /api/tags/:id/binding — unitConfig and enumMap', () => {
     const ctx = { params: Promise.resolve({ id: created.id }) };
 
     const bindingBody = {
+      queryMode: 'builder',
       dataSourceId: dsId,
       queryBuilder: { table: 'sr', valueColumn: 'v', timeColumn: 'ts', filterColumn: 'sid', filterValue: 'T1' },
-      pollInterval: 5,
       unitConfig: { category: 'temperature', detail: 'celsius', decimals: 1 },
     };
     const res = await PUT_BINDING(req('PUT', bindingBody), ctx);
@@ -366,9 +362,9 @@ describe('PUT /api/tags/:id/binding — unitConfig and enumMap', () => {
     const ctx = { params: Promise.resolve({ id: created.id }) };
 
     const bindingBody = {
+      queryMode: 'builder',
       dataSourceId: dsId,
       queryBuilder: { table: 'sr', valueColumn: 'v', timeColumn: 'ts', filterColumn: 'sid', filterValue: 'T1' },
-      pollInterval: 5,
       enumMap: { '0': 'Stopped', '1': 'Running', '2': 'Fault' },
     };
     const res = await PUT_BINDING(req('PUT', bindingBody), ctx);
@@ -385,9 +381,9 @@ describe('PUT /api/tags/:id/binding — unitConfig and enumMap', () => {
     const ctx = { params: Promise.resolve({ id: created.id }) };
 
     const bindingBody = {
+      queryMode: 'builder',
       dataSourceId: dsId,
       queryBuilder: { table: 'sr', valueColumn: 'v', timeColumn: 'ts', filterColumn: 'sid', filterValue: 'T1' },
-      pollInterval: 5,
       unitConfig: { detail: 'celsius' }, // missing category
     };
     const res = await PUT_BINDING(req('PUT', bindingBody), ctx);
@@ -404,6 +400,7 @@ describe('POST /api/tags/test (body-supplied config)', () => {
     vi.mocked(auth).mockResolvedValue({ user: { id: uid, role: 'designer' } } as any);
 
     const body = {
+      queryMode: 'builder',
       dataSourceId: dsId,
       queryBuilder: { table: 'sr', valueColumn: 'v', timeColumn: 'ts', filterColumn: 'sid', filterValue: 'T1' },
     };
@@ -419,12 +416,13 @@ describe('POST /api/tags/test (body-supplied config)', () => {
     vi.mocked(auth).mockResolvedValue({ user: { id: uid, role: 'designer' } } as any);
 
     const body = {
+      queryMode: 'builder',
       dataSourceId: dsId,
       queryBuilder: { table: 'sr; DROP TABLE users', valueColumn: 'v', timeColumn: 'ts', filterColumn: 'sid', filterValue: 'T1' },
     };
     const res = await TEST_BINDING_ANON(req('POST', body));
     expect(res.status).toBe(400);
-    expect((await res.json()).error).toBe('invalid_query_config');
+    expect((await res.json()).error).toBe('invalid_input');
   });
 
   it('returns 401 when unauthenticated', async () => {

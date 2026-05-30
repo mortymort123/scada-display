@@ -146,7 +146,7 @@ export async function PUT(
 
   // Raw mode bindings require admin role
   const hasRawBindings = parsed.data.tags?.some(
-    (t: { binding?: { queryMode?: string } }) => t.binding?.queryMode === 'raw'
+    (t) => t.binding?.queryMode === 'raw'
   );
   if (hasRawBindings && !hasRole(session.user.role, 'admin')) {
     return Response.json({ error: 'forbidden' }, { status: 403 });
