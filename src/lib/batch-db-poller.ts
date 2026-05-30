@@ -66,6 +66,7 @@ export class BatchDbPoller {
           transform: b.transform,
         });
       } else if (b.queryMode === 'raw' && b.queryText) {
+        // Transform not applied for raw SQL — user controls output via SQL directly
         this.rawBindings.set(b.tagId, {
           tagId: b.tagId,
           dataSourceId: b.dataSourceId,
@@ -74,6 +75,7 @@ export class BatchDbPoller {
       }
     }
 
+    if (this.timer) clearInterval(this.timer);
     const timer = setInterval(() => { void this.pollNow(); }, intervalSeconds * 1000);
     if (typeof (timer as NodeJS.Timer).unref === 'function') (timer as NodeJS.Timer).unref();
     this.timer = timer;
