@@ -77,6 +77,10 @@ export function TagConfigPanel({ node, userRole }: { node: Node; userRole: strin
   );
 
   useEffect(() => {
+    setQueryModeState((data.binding?.queryMode ?? 'builder') as 'builder' | 'raw');
+  }, [node.id]);
+
+  useEffect(() => {
     fetch('/api/admin/data-sources')
       .then((r) => r.ok ? r.json() : [])
       .then(setDataSources)
@@ -85,7 +89,7 @@ export function TagConfigPanel({ node, userRole }: { node: Node; userRole: strin
 
   useEffect(() => {
     const dsId = data.binding?.dataSourceId;
-    if (!dsId) { setSchemaInfo(null); return; }
+    if (!dsId) { setSchemaInfo(null); setSchemaLoading(false); return; }
     const controller = new AbortController();
     setSchemaLoading(true);
     fetch(`/api/data-sources/${dsId}/schema`, { signal: controller.signal })
@@ -372,7 +376,7 @@ export function TagConfigPanel({ node, userRole }: { node: Node; userRole: strin
               </>
             )}
 
-            {queryMode === 'raw' && (
+            {queryMode === 'raw' && userRole === 'admin' && (
               <div className="space-y-1">
                 <textarea
                   className="mt-0.5 w-full rounded border px-2 py-1 font-mono text-xs"

@@ -330,8 +330,9 @@ function DiagramCanvasInner({
           binding: d.binding
             ? {
                 dataSourceId: d.binding.dataSourceId,
+                queryMode: d.binding.queryMode ?? 'builder',
+                queryText: d.binding.queryText ?? null,
                 queryBuilder: d.binding.queryBuilder,
-                pollInterval: d.binding.pollInterval,
                 transform: d.binding.transform,
                 unitConfig: d.binding.unitConfig ?? null,
                 enumMap: d.binding.enumMap ?? null,
