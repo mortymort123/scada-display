@@ -9,8 +9,6 @@ const UpdateBody = z.object({
   label: z.string().min(1).max(255).optional(),
   x: z.number().min(0).max(100).optional(),
   y: z.number().min(0).max(100).optional(),
-  unit: z.string().max(50).optional(),
-  decimalPlaces: z.number().int().min(0).max(4).optional(),
   thresholds: z.array(z.object({
     min: z.number(),
     max: z.number().nullable(),

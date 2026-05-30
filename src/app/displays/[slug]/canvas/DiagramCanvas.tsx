@@ -156,8 +156,6 @@ function DiagramCanvasInner({
         label: 'New Tag',
         x,
         y,
-        unit: null,
-        decimalPlaces: 1,
         thresholds: [],
         binding: null,
       };
@@ -318,8 +316,6 @@ function DiagramCanvasInner({
           label: d.label,
           x: pos.x,
           y: pos.y,
-          unit: d.unit ?? null,
-          decimalPlaces: d.decimalPlaces,
           thresholds: d.thresholds,
           binding: d.binding
             ? {
@@ -327,6 +323,8 @@ function DiagramCanvasInner({
                 queryBuilder: d.binding.queryBuilder,
                 pollInterval: d.binding.pollInterval,
                 transform: d.binding.transform,
+                unitConfig: d.binding.unitConfig ?? null,
+                enumMap: d.binding.enumMap ?? null,
               }
             : null,
         };

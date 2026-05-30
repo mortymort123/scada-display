@@ -72,11 +72,17 @@ export function dbConnectorToEdge(conn: DisplayConnector): Edge {
   };
 }
 
+export interface UnitConfig {
+  category: string;
+  detail: string;
+  decimals?: number;
+  prefix?: string;
+  suffix?: string;
+}
+
 export interface TagNodeData {
   tagId: string;
   label: string;
-  unit: string | null;
-  decimalPlaces: number;
   thresholds: Array<{ min: number; max: number | null; color: string }>;
   binding: {
     id: string;
@@ -90,6 +96,8 @@ export interface TagNodeData {
     };
     pollInterval: number;
     transform: { expression: string } | null;
+    unitConfig?: UnitConfig | null;
+    enumMap?: Record<string, string> | null;
   } | null;
   liveValue?: unknown;
   quality?: 'good' | 'error';
@@ -101,8 +109,6 @@ export interface TagRow {
   label: string;
   x: number;
   y: number;
-  unit: string | null;
-  decimalPlaces: number;
   thresholds: unknown;
   binding: TagNodeData['binding'];
 }
@@ -120,8 +126,6 @@ export function dbTagToNode(
     data: {
       tagId: tag.id,
       label: tag.label,
-      unit: tag.unit,
-      decimalPlaces: tag.decimalPlaces,
       thresholds: (tag.thresholds as TagNodeData['thresholds']) ?? [],
       binding: tag.binding,
     } satisfies TagNodeData,

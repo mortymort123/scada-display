@@ -185,7 +185,7 @@ describe('dbTagToNode', () => {
   it('converts tag percentage position to canvas pixels', () => {
     const tag: TagRow = {
       id: 'tag-1', label: 'Temp', x: 50, y: 25,
-      unit: '°C', decimalPlaces: 1, thresholds: [], binding: null,
+      thresholds: [], binding: null,
     };
     const node = dbTagToNode(tag, 1920, 1080);
     expect(node.type).toBe('tag');

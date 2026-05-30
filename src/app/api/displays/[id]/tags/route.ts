@@ -9,8 +9,6 @@ const CreateBody = z.object({
   label: z.string().min(1).max(255),
   x: z.number().min(0).max(100),
   y: z.number().min(0).max(100),
-  unit: z.string().max(50).optional(),
-  decimalPlaces: z.number().int().min(0).max(4).optional(),
   thresholds: z.array(z.object({
     min: z.number(),
     max: z.number().nullable(),
@@ -72,14 +70,20 @@ export async function POST(
       label: parsed.data.label,
       x: parsed.data.x,
       y: parsed.data.y,
-      unit: parsed.data.unit,
-      decimalPlaces: parsed.data.decimalPlaces ?? 1,
       thresholds: parsed.data.thresholds ?? [],
     })
     .returning();
 
   return Response.json({ ...tag, binding: null }, { status: 201 });
 }
+
+const UnitConfigSchema = z.object({
+  category: z.string().min(1),
+  detail: z.string().min(1),
+  decimals: z.number().int().min(0).max(6).optional(),
+  prefix: z.string().max(20).optional(),
+  suffix: z.string().max(20).optional(),
+}).nullable();
 
 const QueryBuilderSchema = z.object({
   table: z.string(),
@@ -94,8 +98,6 @@ const TagUpsertSchema = z.object({
   label: z.string().min(1).max(255),
   x: z.number().min(0).max(100),
   y: z.number().min(0).max(100),
-  unit: z.string().max(50).nullable(),
-  decimalPlaces: z.number().int().min(0).max(4),
   thresholds: z.array(z.object({
     min: z.number(),
     max: z.number().nullable(),
@@ -106,6 +108,8 @@ const TagUpsertSchema = z.object({
     queryBuilder: QueryBuilderSchema,
     pollInterval: z.number().int().min(1),
     transform: z.object({ expression: z.string() }).nullable(),
+    unitConfig: UnitConfigSchema.optional(),
+    enumMap: z.record(z.string(), z.string()).nullable().optional(),
   }).nullable(),
 });
 
@@ -149,8 +153,6 @@ export async function PUT(
           label: t.label,
           x: t.x,
           y: t.y,
-          unit: t.unit,
-          decimalPlaces: t.decimalPlaces,
           thresholds: t.thresholds,
         })),
       );
@@ -164,6 +166,8 @@ export async function PUT(
             queryBuilder: t.binding!.queryBuilder,
             pollInterval: t.binding!.pollInterval,
             transform: t.binding!.transform,
+            unitConfig: t.binding!.unitConfig ?? null,
+            enumMap: t.binding!.enumMap ?? null,
           })),
         );
       }

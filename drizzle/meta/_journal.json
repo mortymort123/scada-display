@@ -36,6 +36,13 @@
       "when": 1779862164483,
       "tag": "0004_spooky_storm",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1780135285678,
+      "tag": "0005_icy_klaw",
+      "breakpoints": true
     }
   ]
 }

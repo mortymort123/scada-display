@@ -111,20 +111,6 @@ function TagConfigPanel({ node }: { node: Node }) {
           onChange={(e) => updateTagData({ label: e.target.value })} />
       </label>
 
-      <label className="block">
-        <span className="text-gray-500">Unit</span>
-        <input className="mt-0.5 w-full rounded border px-2 py-1"
-          value={data.unit ?? ''}
-          onChange={(e) => updateTagData({ unit: e.target.value || null })} />
-      </label>
-
-      <label className="block">
-        <span className="text-gray-500">Decimal places</span>
-        <input type="number" min={0} max={4} className="mt-0.5 w-20 rounded border px-2 py-1"
-          value={data.decimalPlaces}
-          onChange={(e) => updateTagData({ decimalPlaces: Number(e.target.value) })} />
-      </label>
-
       <div>
         <div className="text-gray-500 mb-1">Thresholds</div>
         <div className="space-y-1">

@@ -22,8 +22,10 @@ function TagNodeInner({ data }: { data: TagNodeData }) {
       displayValue = 'ERR';
       borderColor = '#ef4444';
     } else {
-      const decimals = data.decimalPlaces ?? 1;
-      displayValue = `${num.toFixed(decimals)}${data.unit ? ` ${data.unit}` : ''}`;
+      const unitConfig = data.binding?.unitConfig;
+      const decimals = unitConfig?.decimals ?? 1;
+      const suffix = unitConfig?.suffix ?? '';
+      displayValue = `${num.toFixed(decimals)}${suffix ? ` ${suffix}` : ''}`;
       const color = resolveThresholdColor(num, data.thresholds ?? []);
       if (color) borderColor = color;
     }

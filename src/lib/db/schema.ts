@@ -187,8 +187,6 @@ export const tags = scadaApp.table('tags', {
   label: varchar('label', { length: 255 }).notNull(),
   x: real('x').notNull(),
   y: real('y').notNull(),
-  unit: varchar('unit', { length: 50 }),
-  decimalPlaces: integer('decimal_places').notNull().default(1),
   thresholds: jsonb('thresholds').notNull().default([]),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -206,6 +204,8 @@ export const tagBindings = scadaApp.table('tag_bindings', {
   queryBuilder: jsonb('query_builder').notNull(),
   pollInterval: integer('poll_interval').notNull().default(5),
   transform: jsonb('transform'),
+  unitConfig: jsonb('unit_config'),
+  enumMap: jsonb('enum_map'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

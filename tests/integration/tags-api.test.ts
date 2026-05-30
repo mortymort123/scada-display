@@ -60,7 +60,7 @@ async function seedDataSource() {
   return ds.id;
 }
 
-const TAG_BODY = { label: 'Zone Temp', x: 25.0, y: 30.0, unit: '°C', decimalPlaces: 1 };
+const TAG_BODY = { label: 'Zone Temp', x: 25.0, y: 30.0 };
 
 function req(method: string, body?: unknown) {
   return new Request('http://localhost', {
@@ -270,7 +270,7 @@ describe('PUT /api/displays/:id/tags', () => {
       id: '00000000-0000-0000-0000-000000000001',
       label: 'New Tag',
       x: 50, y: 50,
-      unit: null, decimalPlaces: 1, thresholds: [],
+      thresholds: [],
       binding: null,
     };
     const res = await PUT_TAGS(req('PUT', { tags: [newTag] }), ctx);
@@ -306,12 +306,14 @@ describe('PUT /api/displays/:id/tags', () => {
       id: '00000000-0000-0000-0000-000000000002',
       label: 'Temp',
       x: 10, y: 10,
-      unit: '°C', decimalPlaces: 1, thresholds: [],
+      thresholds: [],
       binding: {
         dataSourceId: dsId,
         queryBuilder: { table: 'sr', valueColumn: 'v', timeColumn: 'ts', filterColumn: 'sid', filterValue: 'T1' },
         pollInterval: 10,
         transform: null,
+        unitConfig: null,
+        enumMap: null,
       },
     };
     const res = await PUT_TAGS(req('PUT', { tags: [tagWithBinding] }), ctx);
