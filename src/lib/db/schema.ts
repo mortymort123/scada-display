@@ -208,6 +208,7 @@ export const tagBindings = scadaApp.table('tag_bindings', {
   transform: jsonb('transform'),
   unitConfig: jsonb('unit_config'),
   enumMap: jsonb('enum_map'),
+  maxAgeMinutes: integer('max_age_minutes'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

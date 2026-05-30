@@ -29,6 +29,19 @@ describe('Phase 4 schema changes', () => {
   });
 });
 
+describe('Phase 6 schema changes', () => {
+  it('tag_bindings has max_age_minutes column', async () => {
+    const { pool } = await startTestDb();
+    const { rows } = await pool.query<{ column_name: string }>(`
+      SELECT column_name
+      FROM information_schema.columns
+      WHERE table_schema = 'scada_app' AND table_name = 'tag_bindings'
+      ORDER BY column_name
+    `);
+    expect(rows.map((r) => r.column_name)).toContain('max_age_minutes');
+  });
+});
+
 describe('initial migration', () => {
   it('creates users, sessions, audit_log tables in scada_app', async () => {
     const { pool } = await startTestDb();
