@@ -15,6 +15,7 @@ const UpdateBody = z.object({
   slug: z.string().regex(/^[a-z0-9-]+$/).optional(),
   canvasWidth: z.number().int().min(100).max(10000).optional(),
   canvasHeight: z.number().int().min(100).max(10000).optional(),
+  refreshInterval: z.number().int().min(1).max(3600).optional(),
 });
 
 export async function GET(
@@ -78,11 +79,12 @@ export async function PUT(
 
   const db = getDb();
   try {
-    const { canvasWidth, canvasHeight, ...rest } = parsed.data;
+    const { canvasWidth, canvasHeight, refreshInterval, ...rest } = parsed.data;
     const updatePayload = {
       ...rest,
       ...(canvasWidth !== undefined && { diagramWidth: canvasWidth }),
       ...(canvasHeight !== undefined && { diagramHeight: canvasHeight }),
+      ...(refreshInterval !== undefined && { refreshInterval }),
       updatedBy: session.user.id,
       updatedAt: new Date(),
     };
