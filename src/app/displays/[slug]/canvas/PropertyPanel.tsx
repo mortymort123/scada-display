@@ -61,6 +61,8 @@ function TagConfigPanel({ node }: { node: Node }) {
       queryBuilder: { table: '', valueColumn: '', timeColumn: '', filterColumn: '', filterValue: '' },
       pollInterval: 5,
       transform: null,
+      unitConfig: null,
+      enumMap: null,
     };
     updateTagData({ binding: { ...base, ...fields } });
   }

@@ -1,5 +1,6 @@
 import type { Node, Edge } from '@xyflow/react';
 import type { DisplayElement, DisplayConnector } from '@/lib/db/schema';
+import type { UnitConfig } from '@/lib/units';
 import {
   percentToPixels,
   pctWidthToPixels,
@@ -72,14 +73,6 @@ export function dbConnectorToEdge(conn: DisplayConnector): Edge {
   };
 }
 
-export interface UnitConfig {
-  category: string;
-  detail: string;
-  decimals?: number;
-  prefix?: string;
-  suffix?: string;
-}
-
 export interface TagNodeData {
   tagId: string;
   label: string;
@@ -96,8 +89,8 @@ export interface TagNodeData {
     };
     pollInterval: number;
     transform: { expression: string } | null;
-    unitConfig?: UnitConfig | null;
-    enumMap?: Record<string, string> | null;
+    unitConfig: UnitConfig | null;
+    enumMap: Record<string, string> | null;
   } | null;
   liveValue?: unknown;
   quality?: 'good' | 'error';
