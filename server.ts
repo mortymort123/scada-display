@@ -39,12 +39,15 @@ async function main() {
     nextFn();
   });
 
-  const tagToDisplay = new Map<string, string>();
+  const pollers = new Map<string, BatchDbPoller>();
+  // viewerIntervals: displayId → Map<socket.id, intervalSeconds>
+  const viewerIntervals = new Map<string, Map<string, number>>();
 
-  const poller = new BatchDbPoller((update) => {
-    const displayId = tagToDisplay.get(update.tagId);
-    if (displayId) io.to(displayId).emit('tag_update', update);
-  });
+  function effectiveInterval(displayId: string): number {
+    const map = viewerIntervals.get(displayId);
+    if (!map || map.size === 0) return 10;
+    return Math.min(...map.values());
+  }
 
   async function loadBindingsForDisplay(displayId: string): Promise<TagBindingRow[]> {
     const db = getDb();
@@ -55,8 +58,9 @@ async function main() {
     return bindings.map((b) => ({
       tagId: b.tagId,
       dataSourceId: b.dataSourceId,
+      queryMode: (b.queryMode ?? 'builder') as 'builder' | 'raw',
       queryBuilder: b.queryBuilder as TagBindingRow['queryBuilder'],
-      pollInterval: b.pollInterval,
+      queryText: b.queryText ?? null,
       transform: b.transform as { expression: string } | null,
     }));
   }
@@ -67,23 +71,31 @@ async function main() {
     logger.debug({ sid: socket.id, userId }, 'socket connected');
 
     function cleanupDisplay(displayId: string) {
-      // Only stop polling if room is empty after this socket leaves
       const remaining = io.sockets.adapter.rooms.get(displayId)?.size ?? 0;
       if (remaining === 0) {
-        poller.stopForDisplay(displayId);
-        for (const [tagId, did] of tagToDisplay) {
-          if (did === displayId) tagToDisplay.delete(tagId);
-        }
+        pollers.get(displayId)?.stop();
+        pollers.delete(displayId);
+        viewerIntervals.delete(displayId);
+      } else {
+        viewerIntervals.get(displayId)?.delete(socket.id);
+        const poller = pollers.get(displayId);
+        if (poller) poller.setInterval(effectiveInterval(displayId));
       }
     }
 
     socket.on('subscribe', async ({ displayId }: { displayId: string }) => {
       if (!displayId) return;
 
+      let display: { id: string; refreshInterval: number } | undefined;
       try {
         const db = getDb();
-        const [display] = await db.select({ id: displays.id }).from(displays).where(eq(displays.id, displayId)).limit(1);
-        if (!display) return socket.emit('error', { message: 'display not found' });
+        const [row] = await db
+          .select({ id: displays.id, refreshInterval: displays.refreshInterval })
+          .from(displays)
+          .where(eq(displays.id, displayId))
+          .limit(1);
+        if (!row) return socket.emit('error', { message: 'display not found' });
+        display = row;
 
         // TODO(DD15/Phase 13): display_access ACL check goes here once the
         // display_access table is introduced. For now, any authenticated user
@@ -98,13 +110,24 @@ async function main() {
       (socket.data as { subscribedDisplayId?: string }).subscribedDisplayId = displayId;
       logger.debug({ sid: socket.id, displayId }, 'subscribed');
 
+      // Register viewer's interval preference (use display default)
+      if (!viewerIntervals.has(displayId)) viewerIntervals.set(displayId, new Map());
+      viewerIntervals.get(displayId)!.set(socket.id, display.refreshInterval);
+
       try {
         const bindings = await loadBindingsForDisplay(displayId);
         if (bindings.length) {
-          await poller.startForDisplay(displayId, bindings);
-          for (const b of bindings) tagToDisplay.set(b.tagId, displayId);
+          if (!pollers.has(displayId)) {
+            const poller = new BatchDbPoller((update) => {
+              io.to(displayId).emit('tag_update', update);
+            });
+            await poller.startForDisplay(bindings, effectiveInterval(displayId));
+            pollers.set(displayId, poller);
+          } else {
+            pollers.get(displayId)!.setInterval(effectiveInterval(displayId));
+          }
           const tagIds = bindings.map((b) => b.tagId);
-          const batch = poller.getBatchUpdate(tagIds);
+          const batch = pollers.get(displayId)!.getBatchUpdate(tagIds);
           if (batch.length) socket.emit('batch_update', { updates: batch });
         }
       } catch (err) {
@@ -120,6 +143,27 @@ async function main() {
       (socket.data as { subscribedDisplayId?: string }).subscribedDisplayId = undefined;
       cleanupDisplay(displayId);
       logger.debug({ sid: socket.id, displayId }, 'unsubscribed');
+    });
+
+    socket.on('setRefreshInterval', ({ displayId, interval }: { displayId: string; interval: number }) => {
+      if (!displayId || typeof interval !== 'number') return;
+      const map = viewerIntervals.get(displayId);
+      if (!map) return;
+      if (interval === 0) {
+        map.delete(socket.id);
+      } else {
+        const clamped = Math.max(1, Math.min(3600, interval));
+        map.set(socket.id, clamped);
+      }
+      const poller = pollers.get(displayId);
+      if (poller && map.size > 0) poller.setInterval(effectiveInterval(displayId));
+      else if (poller && map.size === 0) poller.setInterval(60);
+    });
+
+    socket.on('refreshNow', ({ displayId }: { displayId: string }) => {
+      if (!displayId) return;
+      const poller = pollers.get(displayId);
+      if (poller) void poller.pollNow();
     });
 
     socket.on('disconnect', () => {
