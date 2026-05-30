@@ -81,6 +81,10 @@ export function TagConfigPanel({ node, userRole }: { node: Node; userRole: strin
   }, [node.id]);
 
   useEffect(() => {
+    setEnumEntries(data.binding?.enumMap ? Object.entries(data.binding.enumMap) : []);
+  }, [node.id]);
+
+  useEffect(() => {
     fetch('/api/admin/data-sources')
       .then((r) => r.ok ? r.json() : [])
       .then(setDataSources)

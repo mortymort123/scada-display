@@ -86,6 +86,8 @@ function DiagramCanvasInner({
   const router = useRouter();
 
   const socketRef = useRef<ReturnType<typeof io> | null>(null);
+  const viewerIntervalRef = useRef(viewerInterval);
+  viewerIntervalRef.current = viewerInterval;
   const drawingRef = useRef<{
     isDrawing: boolean;
     startX: number;
@@ -391,7 +393,7 @@ function DiagramCanvasInner({
     if (editMode) return;
     const socket = io({ path: '/api/realtime' });
     socketRef.current = socket;
-    socket.emit('subscribe', { displayId, refreshInterval: viewerInterval });
+    socket.emit('subscribe', { displayId, refreshInterval: viewerIntervalRef.current });
 
     socket.on('batch_update', ({ updates }: { updates: Array<{ tagId: string; value: unknown; quality: string }> }) => {
       setNodes((nds) =>
