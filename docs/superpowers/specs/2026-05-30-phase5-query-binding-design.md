@@ -123,7 +123,7 @@ When `dataSourceId` changes (or is first set), fetch `/api/data-sources/[id]/sch
 ### Builder mode (designer and admin)
 
 - **Table dropdown** — options from `Object.keys(schemaInfo.tables)`
-- **Value column dropdown** — columns from `schemaInfo.tables[qb.table]`, filtered to numeric types (`integer`, `numeric`, `real`, `double precision`, `bigint`)
+- **Value column dropdown** — all columns from selected table (no type filter — status and enum tags use `varchar`/`boolean` columns, so filtering to numeric would break them)
 - **Time column dropdown** — all columns from selected table
 - **Filter column dropdown** — all columns from selected table
 - **Filter value** — stays as a text input (e.g. `TEMP-AHU-01`)
@@ -206,8 +206,8 @@ class BatchDbPoller {
 
   constructor(private readonly emit: (update: TagUpdate) => void) {}
 
-  startForDisplay(displayId: string, bindings: TagBindingRow[], intervalSeconds: number): void
-  stopForDisplay(): void
+  startForDisplay(bindings: TagBindingRow[], intervalSeconds: number): void
+  stop(): void                                // clears all groups and timer
   setInterval(intervalSeconds: number): void  // restarts timer at new rate
   async pollNow(): Promise<void>              // fires all groups once, does not touch timer
   getBatchUpdate(tagIds: string[]): TagUpdate[]
@@ -233,30 +233,38 @@ Errors emit `{ quality: 'error' }` for the tag, same as builder-group errors.
 
 ### Per-display poller registry (`server.ts`)
 
+The current `server.ts` uses one global `BatchDbPoller` instance and a `tagToDisplay: Map<tagId, displayId>` to route emitted updates to the right Socket.io room. This is replaced by one `BatchDbPoller` per active display — each instance's emit callback already knows its display, so `tagToDisplay` is eliminated.
+
 ```ts
 const pollers = new Map<string, BatchDbPoller>();
+// viewerIntervals: displayId → Map<socket.id, intervalSeconds>
 const viewerIntervals = new Map<string, Map<string, number>>();
-// viewerIntervals: displayId → Map<viewerId, intervalSeconds>
 ```
+
+**Interval semantics (stated decision):** The server uses `Math.min(...viewerIntervals.get(displayId).values())` as the effective poll interval. This means one viewer selecting 1s forces the process DB to be polled at 1s for that display regardless of other viewers' preferences. This is intentional — the faster viewer gets their data; slower viewers receive more frequent updates than they asked for, which is harmless. This differs from Grafana's per-tab client-side polling; the tradeoff is that our server-push model cannot isolate viewer intervals without maintaining separate per-viewer query cycles.
 
 **On first viewer subscribes to display:**
 1. Fetch display row (gets `refresh_interval`)
 2. Fetch bindings for display
-3. Create `BatchDbPoller`, call `startForDisplay(displayId, bindings, refresh_interval)`
-4. Register viewer's interval preference (defaults to `display.refresh_interval`)
+3. Create `new BatchDbPoller((update) => io.to(displayId).emit('tag_update', update))`
+4. Call `poller.startForDisplay(bindings, refresh_interval)`
+5. Register `socket.id` → `refresh_interval` in `viewerIntervals`
+6. Send initial snapshot via `poller.getBatchUpdate(tagIds)` to this socket
 
 **On additional viewer subscribes:**
-- Register their interval preference
+- Register `socket.id` → `display.refresh_interval` in `viewerIntervals` for this display
 - Recalculate effective interval: `Math.min(...viewerIntervals.get(displayId).values())`
 - Call `poller.setInterval(effective)` if changed
+- Send initial snapshot to this socket
 
 **On viewer sends `setRefreshInterval`:**
-- Update their entry in `viewerIntervals`
-- Recalculate and adjust poller
+- Update `socket.id` entry in `viewerIntervals`
+- Recalculate and call `poller.setInterval(effective)` if changed
 
-**On viewer disconnects:**
-- Remove their entry
-- Recalculate; if no viewers remain, call `poller.stopForDisplay()` and delete poller
+**On viewer disconnects or unsubscribes:**
+- Remove `socket.id` from `viewerIntervals` for this display
+- If no viewers remain: call `poller.stop()` and delete from `pollers`; delete `viewerIntervals` entry
+- Otherwise: recalculate and adjust poller interval
 
 **On viewer sends `refreshNow`:**
 - Call `poller.pollNow()` — fires all groups immediately without touching the timer
