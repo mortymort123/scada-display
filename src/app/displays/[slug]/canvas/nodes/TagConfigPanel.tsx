@@ -63,6 +63,8 @@ export function TagConfigPanel({ node }: { node: Node }) {
   const [testResult, setTestResult] = useState<string | null>(null);
   const [testLoading, setTestLoading] = useState(false);
   const [showEnumMap, setShowEnumMap] = useState(!!data.binding?.enumMap);
+  const [schemaInfo, setSchemaInfo] = useState<{ tables: Record<string, Array<{ name: string; type: string }>> } | null>(null);
+  const [schemaLoading, setSchemaLoading] = useState(false);
   const [transformPreview, setTransformPreview] = useState<string | null>(null);
   const [enumEntries, setEnumEntries] = useState<Array<[string, string]>>(
     () => data.binding?.enumMap ? Object.entries(data.binding.enumMap) : []
@@ -77,6 +79,17 @@ export function TagConfigPanel({ node }: { node: Node }) {
       .then(setDataSources)
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    const dsId = data.binding?.dataSourceId;
+    if (!dsId) { setSchemaInfo(null); return; }
+    setSchemaLoading(true);
+    fetch(`/api/data-sources/${dsId}/schema`)
+      .then((r) => r.ok ? r.json() : null)
+      .then((s) => { setSchemaInfo(s); })
+      .catch(() => { setSchemaInfo(null); })
+      .finally(() => setSchemaLoading(false));
+  }, [data.binding?.dataSourceId]);
 
   const expression = data.binding?.transform?.expression ?? '';
   const sampleValue = typeof data.liveValue === 'number' ? data.liveValue : 1000;
@@ -119,8 +132,9 @@ export function TagConfigPanel({ node }: { node: Node }) {
     const base: NonNullable<TagNodeData['binding']> = data.binding ?? {
       id: '',
       dataSourceId: '',
+      queryMode: 'builder',
+      queryText: null,
       queryBuilder: { table: '', valueColumn: '', timeColumn: '', filterColumn: '', filterValue: '' },
-      pollInterval: 5,
       transform: null,
       unitConfig: null,
       enumMap: null,
@@ -128,7 +142,7 @@ export function TagConfigPanel({ node }: { node: Node }) {
     updateTagData({ binding: { ...base, ...fields } });
   }
 
-  function updateQb(field: keyof NonNullable<TagNodeData['binding']>['queryBuilder'], value: string) {
+  function updateQb(field: keyof NonNullable<NonNullable<TagNodeData['binding']>['queryBuilder']>, value: string) {
     const qb = data.binding?.queryBuilder ?? { table: '', valueColumn: '', timeColumn: '', filterColumn: '', filterValue: '' };
     updateBinding({ queryBuilder: { ...qb, [field]: value } });
   }
@@ -267,21 +281,61 @@ export function TagConfigPanel({ node }: { node: Node }) {
               </select>
             </label>
 
-            {(['table', 'valueColumn', 'timeColumn', 'filterColumn', 'filterValue'] as const).map((field) => (
-              <label key={field} className="block">
-                <span className="text-gray-500">{field}</span>
-                <input className="mt-0.5 w-full rounded border px-2 py-1"
-                  value={qb[field] ?? ''}
-                  onChange={(e) => updateQb(field, e.target.value)} />
-              </label>
-            ))}
-
+            {/* Table dropdown */}
             <label className="block">
-              <span className="text-gray-500">Poll interval (s)</span>
-              <input type="number" min={1} className="mt-0.5 w-20 rounded border px-2 py-1"
-                value={data.binding?.pollInterval ?? 5}
-                onChange={(e) => updateBinding({ pollInterval: Number(e.target.value) })} />
+              <span className="text-gray-500">Table</span>
+              <select
+                className="mt-0.5 w-full rounded border px-2 py-1 disabled:opacity-50"
+                value={qb.table ?? ''}
+                disabled={schemaLoading || !schemaInfo}
+                onChange={(e) => updateQb('table', e.target.value)}>
+                <option value="">{schemaLoading ? 'Loading…' : '— select —'}</option>
+                {schemaInfo && Object.keys(schemaInfo.tables).map((t) => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
             </label>
+
+            {/* Column dropdowns */}
+            {(['valueColumn', 'timeColumn', 'filterColumn'] as const).map((field) => {
+              const label = { valueColumn: 'Value column', timeColumn: 'Time column', filterColumn: 'Filter column' }[field];
+              const cols: Array<{ name: string; type: string }> = (qb.table ? schemaInfo?.tables[qb.table] : undefined) ?? [];
+              return (
+                <label key={field} className="block">
+                  <span className="text-gray-500">{label}</span>
+                  <select
+                    className="mt-0.5 w-full rounded border px-2 py-1 disabled:opacity-50"
+                    value={qb[field] ?? ''}
+                    disabled={!qb.table || cols.length === 0}
+                    onChange={(e) => updateQb(field, e.target.value)}>
+                    <option value="">— select —</option>
+                    {cols.map((c) => (
+                      <option key={c.name} value={c.name}>{c.name} ({c.type})</option>
+                    ))}
+                  </select>
+                </label>
+              );
+            })}
+
+            {/* Filter value — free-form text input */}
+            <label className="block">
+              <span className="text-gray-500">Filter value</span>
+              <input className="mt-0.5 w-full rounded border px-2 py-1"
+                placeholder="e.g. TEMP-AHU-01"
+                value={qb.filterValue ?? ''}
+                onChange={(e) => updateQb('filterValue', e.target.value)} />
+            </label>
+
+            {/* Generated query preview */}
+            {qb.table && qb.valueColumn && qb.filterColumn && qb.timeColumn ? (
+              <div className="rounded bg-gray-50 border p-2">
+                <pre className="text-[10px] text-gray-600 whitespace-pre-wrap font-mono">{
+                  `SELECT ${qb.valueColumn} FROM ${qb.table}\nWHERE ${qb.filterColumn} = $1\nORDER BY ${qb.timeColumn} DESC LIMIT 1`
+                }</pre>
+              </div>
+            ) : (
+              <p className="text-[10px] text-gray-400 italic">Select table and columns to preview query</p>
+            )}
 
             <label className="block">
               <span className="text-gray-500">Transform (optional)</span>
