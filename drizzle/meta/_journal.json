@@ -43,6 +43,13 @@
       "when": 1780135285678,
       "tag": "0005_icy_klaw",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1780153800000,
+      "tag": "0006_tiny_corsair",
+      "breakpoints": true
     }
   ]
 }

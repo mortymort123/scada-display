@@ -75,6 +75,7 @@ export const displays = scadaApp.table('displays', {
   diagramWidth: integer('diagram_width'),
   diagramHeight: integer('diagram_height'),
   canvasConfig: jsonb('canvas_config').notNull().default({}),
+  refreshInterval: integer('refresh_interval').notNull().default(10),
   parentId: uuid('parent_id'),
   displayGroup: varchar('display_group', { length: 255 }),
   sortOrder: integer('sort_order').notNull().default(0),
@@ -202,7 +203,8 @@ export const tagBindings = scadaApp.table('tag_bindings', {
     .references(() => dataSources.id, { onDelete: 'restrict' })
     .notNull(),
   queryBuilder: jsonb('query_builder').notNull(),
-  pollInterval: integer('poll_interval').notNull().default(5),
+  queryMode: varchar('query_mode', { length: 20 }).notNull().default('builder'),
+  queryText: text('query_text'),
   transform: jsonb('transform'),
   unitConfig: jsonb('unit_config'),
   enumMap: jsonb('enum_map'),
