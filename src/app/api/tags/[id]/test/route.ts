@@ -4,6 +4,7 @@ import { getDb } from '@/lib/db/client';
 import { tagBindings } from '@/lib/db/schema';
 import { hasRole } from '@/lib/rbac';
 import { dataSourceManager } from '@/lib/data-source-manager';
+import { validateRawQuery } from '@/lib/query-validation';
 
 export async function POST(
   _req: Request,
@@ -26,33 +27,45 @@ export async function POST(
 
   if (!binding) return Response.json({ error: 'no_binding' }, { status: 404 });
 
-  const qb = binding.queryBuilder as {
-    table: string;
-    valueColumn: string;
-    timeColumn: string;
-    filterColumn: string;
-    filterValue: string;
-  };
-
-  // Defense-in-depth: re-validate identifiers before interpolation
-  const IDENT_RE = /^[a-zA-Z_][a-zA-Z0-9_.]*$/;
-  if (![qb.table, qb.valueColumn, qb.timeColumn, qb.filterColumn].every((s) => IDENT_RE.test(s))) {
-    return Response.json({ error: 'invalid_query_config' }, { status: 400 });
-  }
+  const queryMode = (binding.queryMode ?? 'builder') as 'builder' | 'raw';
 
   let client: { query: (sql: string, params?: unknown[]) => Promise<{ rows: unknown[] }>; release: () => void } | null = null;
   try {
     const pool = await dataSourceManager.getPool(binding.dataSourceId);
     client = await pool.connect();
-
     await client.query('BEGIN READ ONLY');
     await client.query("SET LOCAL statement_timeout = '3000ms'");
-    const result = await client.query(
-      `SELECT ${qb.valueColumn} AS value, ${qb.timeColumn} AS ts FROM ${qb.table} WHERE ${qb.filterColumn} = $1 ORDER BY ${qb.timeColumn} DESC LIMIT 1`,
-      [qb.filterValue],
-    );
-    const row = (result.rows as Array<{ value: unknown; ts: unknown }>)[0];
-    return Response.json({ value: row?.value ?? null, timestamp: row?.ts ?? null });
+
+    let value: unknown = null;
+    let timestamp: unknown = null;
+
+    if (queryMode === 'builder') {
+      const qb = binding.queryBuilder as {
+        table: string;
+        valueColumn: string;
+        timeColumn: string;
+        filterColumn: string;
+        filterValue: string;
+      };
+      const IDENT_RE = /^[a-zA-Z_][a-zA-Z0-9_.]*$/;
+      if (![qb.table, qb.valueColumn, qb.timeColumn, qb.filterColumn].every((s) => IDENT_RE.test(s))) {
+        return Response.json({ error: 'invalid_query_config' }, { status: 400 });
+      }
+      const result = await client.query(
+        `SELECT ${qb.valueColumn} AS value, ${qb.timeColumn} AS ts FROM ${qb.table} WHERE ${qb.filterColumn} = $1 ORDER BY ${qb.timeColumn} DESC LIMIT 1`,
+        [qb.filterValue],
+      );
+      const row = (result.rows as Array<{ value: unknown; ts: unknown }>)[0];
+      value = row?.value ?? null;
+      timestamp = row?.ts ?? null;
+    } else {
+      const queryText = binding.queryText as string;
+      const result = await client.query(queryText);
+      const row = (result.rows as Array<{ value: unknown }>)[0];
+      value = row?.value ?? null;
+    }
+
+    return Response.json({ value, timestamp });
   } catch {
     return Response.json({ error: 'query_failed' }, { status: 500 });
   } finally {
