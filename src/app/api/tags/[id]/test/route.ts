@@ -29,6 +29,10 @@ export async function POST(
 
   const queryMode = (binding.queryMode ?? 'builder') as 'builder' | 'raw';
 
+  if (queryMode === 'raw' && !hasRole(session.user.role, 'admin')) {
+    return Response.json({ error: 'forbidden' }, { status: 403 });
+  }
+
   let client: { query: (sql: string, params?: unknown[]) => Promise<{ rows: unknown[] }>; release: () => void } | null = null;
   try {
     const pool = await dataSourceManager.getPool(binding.dataSourceId);
