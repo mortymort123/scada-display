@@ -86,12 +86,16 @@ export function TagConfigPanel({ node, userRole }: { node: Node; userRole: strin
   useEffect(() => {
     const dsId = data.binding?.dataSourceId;
     if (!dsId) { setSchemaInfo(null); return; }
+    const controller = new AbortController();
     setSchemaLoading(true);
-    fetch(`/api/data-sources/${dsId}/schema`)
+    fetch(`/api/data-sources/${dsId}/schema`, { signal: controller.signal })
       .then((r) => r.ok ? r.json() : null)
       .then((s) => { setSchemaInfo(s); })
-      .catch(() => { setSchemaInfo(null); })
+      .catch((err: unknown) => {
+        if (err instanceof Error && err.name !== 'AbortError') setSchemaInfo(null);
+      })
       .finally(() => setSchemaLoading(false));
+    return () => controller.abort();
   }, [data.binding?.dataSourceId]);
 
   const expression = data.binding?.transform?.expression ?? '';
