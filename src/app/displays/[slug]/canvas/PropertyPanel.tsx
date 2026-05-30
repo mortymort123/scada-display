@@ -6,13 +6,14 @@ import { TagConfigPanel } from './nodes/TagConfigPanel';
 interface PropertyPanelProps {
   selectedNode: Node<ElementNodeData> | null;
   selectedEdge: Edge | null;
+  userRole: string;
 }
 
-export function PropertyPanel({ selectedNode, selectedEdge }: PropertyPanelProps) {
+export function PropertyPanel({ selectedNode, selectedEdge, userRole }: PropertyPanelProps) {
   const { setNodes, setEdges } = useReactFlow();
 
   if (selectedNode?.type === 'tag') {
-    return <TagConfigPanel node={selectedNode as unknown as Node} />;
+    return <TagConfigPanel node={selectedNode as unknown as Node} userRole={userRole} />;
   }
 
   if (!selectedNode && !selectedEdge) return null;

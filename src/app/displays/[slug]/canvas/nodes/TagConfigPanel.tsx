@@ -56,7 +56,7 @@ function EnumMapRow({
   );
 }
 
-export function TagConfigPanel({ node }: { node: Node }) {
+export function TagConfigPanel({ node, userRole }: { node: Node; userRole: string }) {
   const data = node.data as TagNodeData;
   const { setNodes } = useReactFlow();
   const [dataSources, setDataSources] = useState<Array<{ id: string; name: string }>>([]);
@@ -71,6 +71,9 @@ export function TagConfigPanel({ node }: { node: Node }) {
   );
   const [transformedSample, setTransformedSample] = useState<number>(
     typeof data.liveValue === 'number' ? data.liveValue : 1000
+  );
+  const [queryMode, setQueryModeState] = useState<'builder' | 'raw'>(
+    (data.binding?.queryMode ?? 'builder') as 'builder' | 'raw'
   );
 
   useEffect(() => {
@@ -205,14 +208,13 @@ export function TagConfigPanel({ node }: { node: Node }) {
     setTestLoading(true);
     setTestResult(null);
     try {
+      const body = queryMode === 'raw'
+        ? { queryMode: 'raw', dataSourceId: data.binding.dataSourceId, queryText: data.binding.queryText }
+        : { dataSourceId: data.binding.dataSourceId, queryBuilder: data.binding.queryBuilder, transform: data.binding.transform };
       const res = await fetch('/api/tags/test', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          dataSourceId: data.binding.dataSourceId,
-          queryBuilder: data.binding.queryBuilder,
-          transform: data.binding.transform,
-        }),
+        body: JSON.stringify(body),
       });
       const json = await res.json();
       setTestResult(json.error ? `Error: ${json.error}` : `Value: ${json.value}`);
@@ -281,70 +283,102 @@ export function TagConfigPanel({ node }: { node: Node }) {
               </select>
             </label>
 
-            {/* Table dropdown */}
-            <label className="block">
-              <span className="text-gray-500">Table</span>
-              <select
-                className="mt-0.5 w-full rounded border px-2 py-1 disabled:opacity-50"
-                value={qb.table ?? ''}
-                disabled={schemaLoading || !schemaInfo}
-                onChange={(e) => updateQb('table', e.target.value)}>
-                <option value="">{schemaLoading ? 'Loading…' : '— select —'}</option>
-                {schemaInfo && Object.keys(schemaInfo.tables).map((t) => (
-                  <option key={t} value={t}>{t}</option>
-                ))}
-              </select>
-            </label>
+            {userRole === 'admin' && (
+              <div className="flex gap-1 mb-2">
+                <button
+                  onClick={() => { setQueryModeState('builder'); updateBinding({ queryMode: 'builder', queryText: null }); }}
+                  className={`rounded px-2 py-0.5 text-xs border ${queryMode === 'builder' ? 'bg-blue-600 text-white border-blue-700' : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'}`}>
+                  Builder
+                </button>
+                <button
+                  onClick={() => { setQueryModeState('raw'); updateBinding({ queryMode: 'raw' }); }}
+                  className={`rounded px-2 py-0.5 text-xs border ${queryMode === 'raw' ? 'bg-blue-600 text-white border-blue-700' : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'}`}>
+                  Raw SQL
+                </button>
+              </div>
+            )}
 
-            {/* Column dropdowns */}
-            {(['valueColumn', 'timeColumn', 'filterColumn'] as const).map((field) => {
-              const label = { valueColumn: 'Value column', timeColumn: 'Time column', filterColumn: 'Filter column' }[field];
-              const cols: Array<{ name: string; type: string }> = (qb.table ? schemaInfo?.tables[qb.table] : undefined) ?? [];
-              return (
-                <label key={field} className="block">
-                  <span className="text-gray-500">{label}</span>
+            {queryMode === 'builder' && (
+              <>
+                {/* Table dropdown */}
+                <label className="block">
+                  <span className="text-gray-500">Table</span>
                   <select
                     className="mt-0.5 w-full rounded border px-2 py-1 disabled:opacity-50"
-                    value={qb[field] ?? ''}
-                    disabled={!qb.table || cols.length === 0}
-                    onChange={(e) => updateQb(field, e.target.value)}>
-                    <option value="">— select —</option>
-                    {cols.map((c) => (
-                      <option key={c.name} value={c.name}>{c.name} ({c.type})</option>
+                    value={qb.table ?? ''}
+                    disabled={schemaLoading || !schemaInfo}
+                    onChange={(e) => updateQb('table', e.target.value)}>
+                    <option value="">{schemaLoading ? 'Loading…' : '— select —'}</option>
+                    {schemaInfo && Object.keys(schemaInfo.tables).map((t) => (
+                      <option key={t} value={t}>{t}</option>
                     ))}
                   </select>
                 </label>
-              );
-            })}
 
-            {/* Filter value — free-form text input */}
-            <label className="block">
-              <span className="text-gray-500">Filter value</span>
-              <input className="mt-0.5 w-full rounded border px-2 py-1"
-                placeholder="e.g. TEMP-AHU-01"
-                value={qb.filterValue ?? ''}
-                onChange={(e) => updateQb('filterValue', e.target.value)} />
-            </label>
+                {/* Column dropdowns */}
+                {(['valueColumn', 'timeColumn', 'filterColumn'] as const).map((field) => {
+                  const label = { valueColumn: 'Value column', timeColumn: 'Time column', filterColumn: 'Filter column' }[field];
+                  const cols: Array<{ name: string; type: string }> = (qb.table ? schemaInfo?.tables[qb.table] : undefined) ?? [];
+                  return (
+                    <label key={field} className="block">
+                      <span className="text-gray-500">{label}</span>
+                      <select
+                        className="mt-0.5 w-full rounded border px-2 py-1 disabled:opacity-50"
+                        value={qb[field] ?? ''}
+                        disabled={!qb.table || cols.length === 0}
+                        onChange={(e) => updateQb(field, e.target.value)}>
+                        <option value="">— select —</option>
+                        {cols.map((c) => (
+                          <option key={c.name} value={c.name}>{c.name} ({c.type})</option>
+                        ))}
+                      </select>
+                    </label>
+                  );
+                })}
 
-            {/* Generated query preview */}
-            {qb.table && qb.valueColumn && qb.filterColumn && qb.timeColumn ? (
-              <div className="rounded bg-gray-50 border p-2">
-                <pre className="text-[10px] text-gray-600 whitespace-pre-wrap font-mono">{
-                  `SELECT ${qb.valueColumn} FROM ${qb.table}\nWHERE ${qb.filterColumn} = $1\nORDER BY ${qb.timeColumn} DESC LIMIT 1`
-                }</pre>
-              </div>
-            ) : (
-              <p className="text-[10px] text-gray-400 italic">Select table and columns to preview query</p>
+                {/* Filter value — free-form text input */}
+                <label className="block">
+                  <span className="text-gray-500">Filter value</span>
+                  <input className="mt-0.5 w-full rounded border px-2 py-1"
+                    placeholder="e.g. TEMP-AHU-01"
+                    value={qb.filterValue ?? ''}
+                    onChange={(e) => updateQb('filterValue', e.target.value)} />
+                </label>
+
+                {/* Generated query preview */}
+                {qb.table && qb.valueColumn && qb.filterColumn && qb.timeColumn ? (
+                  <div className="rounded bg-gray-50 border p-2">
+                    <pre className="text-[10px] text-gray-600 whitespace-pre-wrap font-mono">{
+                      `SELECT ${qb.valueColumn} FROM ${qb.table}\nWHERE ${qb.filterColumn} = $1\nORDER BY ${qb.timeColumn} DESC LIMIT 1`
+                    }</pre>
+                  </div>
+                ) : (
+                  <p className="text-[10px] text-gray-400 italic">Select table and columns to preview query</p>
+                )}
+
+                <label className="block">
+                  <span className="text-gray-500">Transform (optional)</span>
+                  <input className="mt-0.5 w-full rounded border px-2 py-1" placeholder="value * 0.01"
+                    value={data.binding?.transform?.expression ?? ''}
+                    onChange={(e) => updateBinding({ transform: e.target.value ? { expression: e.target.value } : null })} />
+                </label>
+                {transformPreview && (
+                  <p className="text-gray-500 text-[10px]">{transformPreview}</p>
+                )}
+              </>
             )}
 
-            <label className="block">
-              <span className="text-gray-500">Transform (optional)</span>
-              <input className="mt-0.5 w-full rounded border px-2 py-1" placeholder="value * 0.01"
-                value={data.binding?.transform?.expression ?? ''}
-                onChange={(e) => updateBinding({ transform: e.target.value ? { expression: e.target.value } : null })} />
-            </label>
-            {transformPreview && (
-              <p className="text-gray-500 text-[10px]">{transformPreview}</p>
+            {queryMode === 'raw' && (
+              <div className="space-y-1">
+                <textarea
+                  className="mt-0.5 w-full rounded border px-2 py-1 font-mono text-xs"
+                  rows={5}
+                  placeholder={`SELECT value FROM sensor_readings\nWHERE sensor_id = 'TEMP-AHU-01'\nORDER BY ts DESC LIMIT 1`}
+                  value={data.binding?.queryText ?? ''}
+                  onChange={(e) => updateBinding({ queryText: e.target.value })}
+                />
+                <p className="text-[10px] text-gray-400">Alias your value column as <code>value</code></p>
+              </div>
             )}
 
             <div className="border-t pt-1 mt-1">

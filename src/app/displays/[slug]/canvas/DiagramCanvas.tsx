@@ -490,7 +490,7 @@ function DiagramCanvasInner({
               onImagePicked={handleImagePicked}
             />
             {!settingsOpen && (
-              <PropertyPanel selectedNode={selectedNode} selectedEdge={selectedEdge} />
+              <PropertyPanel selectedNode={selectedNode} selectedEdge={selectedEdge} userRole={userRole} />
             )}
           </div>
         )}
