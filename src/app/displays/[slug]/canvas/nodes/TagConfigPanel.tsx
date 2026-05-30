@@ -64,6 +64,12 @@ export function TagConfigPanel({ node }: { node: Node }) {
   const [testLoading, setTestLoading] = useState(false);
   const [showEnumMap, setShowEnumMap] = useState(!!data.binding?.enumMap);
   const [transformPreview, setTransformPreview] = useState<string | null>(null);
+  const [enumEntries, setEnumEntries] = useState<Array<[string, string]>>(
+    () => data.binding?.enumMap ? Object.entries(data.binding.enumMap) : []
+  );
+  const [transformedSample, setTransformedSample] = useState<number>(
+    typeof data.liveValue === 'number' ? data.liveValue : 1000
+  );
 
   useEffect(() => {
     fetch('/api/admin/data-sources')
@@ -76,17 +82,28 @@ export function TagConfigPanel({ node }: { node: Node }) {
   const sampleValue = typeof data.liveValue === 'number' ? data.liveValue : 1000;
 
   useEffect(() => {
-    if (!expression) { setTransformPreview(null); return; }
+    setEnumEntries(data.binding?.enumMap ? Object.entries(data.binding.enumMap) : []);
+  }, [data.binding?.enumMap]);
+
+  useEffect(() => {
+    if (!expression) {
+      setTransformPreview(null);
+      setTransformedSample(sampleValue);
+      return;
+    }
     const id = setTimeout(() => {
       try {
         const result = evaluate(expression, { value: sampleValue });
         if (typeof result === 'number' && isFinite(result)) {
           setTransformPreview(`raw ${sampleValue} → ${result}`);
+          setTransformedSample(result);
         } else {
           setTransformPreview('invalid expression');
+          setTransformedSample(sampleValue);
         }
       } catch {
         setTransformPreview('invalid expression');
+        setTransformedSample(sampleValue);
       }
     }, 200);
     return () => clearTimeout(id);
@@ -149,20 +166,22 @@ export function TagConfigPanel({ node }: { node: Node }) {
 
   // Enum map
   const enumMap = data.binding?.enumMap ?? null;
-  const enumEntries: Array<[string, string]> = enumMap ? Object.entries(enumMap) : [];
 
   function handleEnumEntryChange(index: number, key: string, val: string) {
-    const next = enumEntries.map((e, i) => (i === index ? [key, val] : e)) as Array<[string, string]>;
+    const next = enumEntries.map((e, i) => (i === index ? [key, val] as [string, string] : e));
+    setEnumEntries(next);
     updateBinding({ enumMap: Object.fromEntries(next) });
   }
 
   function addEnumEntry() {
     const next: Array<[string, string]> = [...enumEntries, ['', '']];
-    updateBinding({ enumMap: Object.fromEntries(next) });
+    setEnumEntries(next);
+    // Don't persist an empty key to the binding yet
   }
 
   function removeEnumEntry(index: number) {
     const next = enumEntries.filter((_, i) => i !== index);
+    setEnumEntries(next);
     updateBinding({ enumMap: next.length > 0 ? Object.fromEntries(next) : null });
     if (next.length === 0) setShowEnumMap(false);
   }
@@ -198,7 +217,7 @@ export function TagConfigPanel({ node }: { node: Node }) {
   const noDataSources = dataSources.length === 0;
 
   const previewDisplay = unitDetail
-    ? formatValue(sampleValue, data.binding?.unitConfig ?? null, null)
+    ? formatValue(transformedSample, data.binding?.unitConfig ?? null, null)
     : null;
 
   return (
@@ -313,7 +332,7 @@ export function TagConfigPanel({ node }: { node: Node }) {
               {!showEnumMap && !enumMap ? (
                 <button
                   className="text-blue-600 hover:underline"
-                  onClick={() => { setShowEnumMap(true); addEnumEntry(); }}>
+                  onClick={() => { setShowEnumMap(true); setEnumEntries([['', '']]); }}>
                   + Add enum map
                 </button>
               ) : (
