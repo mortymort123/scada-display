@@ -4,14 +4,15 @@ import { dataSourceManager } from './data-source-manager';
 export interface TagBindingRow {
   tagId: string;
   dataSourceId: string;
+  queryMode: 'builder' | 'raw';
   queryBuilder: {
     table: string;
     valueColumn: string;
     timeColumn: string;
     filterColumn: string;
     filterValue: string;
-  };
-  pollInterval: number;
+  } | null;
+  queryText: string | null;
   transform: { expression: string } | null;
 }
 
@@ -22,76 +23,86 @@ export interface TagUpdate {
   quality: 'good' | 'error';
 }
 
-interface PollGroup {
+interface BuilderGroup {
   dataSourceId: string;
   table: string;
   valueColumn: string;
   timeColumn: string;
   filterColumn: string;
-  pollInterval: number;
   tags: Map<string, { filterValue: string; transform: { expression: string } | null }>;
 }
 
+interface RawBinding {
+  tagId: string;
+  dataSourceId: string;
+  queryText: string;
+}
+
 export class BatchDbPoller {
-  private groups = new Map<string, PollGroup>();
-  private timers = new Map<string, ReturnType<typeof setInterval>>();
-  private displayTags = new Map<string, string[]>();
+  private builderGroups = new Map<string, BuilderGroup>();
+  private rawBindings = new Map<string, RawBinding>();
+  private timer: ReturnType<typeof setInterval> | null = null;
   private cache = new Map<string, { value: unknown; timestamp: number; quality: 'good' | 'error' }>();
 
   constructor(private readonly emit: (update: TagUpdate) => void) {}
 
-  async startForDisplay(displayId: string, bindings: TagBindingRow[]): Promise<void> {
-    if (this.displayTags.has(displayId)) this.stopForDisplay(displayId);
-    this.displayTags.set(displayId, bindings.map((b) => b.tagId));
-
+  async startForDisplay(bindings: TagBindingRow[], intervalSeconds: number): Promise<void> {
     for (const b of bindings) {
-      const key = `${b.dataSourceId}:${b.queryBuilder.table}:${b.queryBuilder.filterColumn}:${b.queryBuilder.valueColumn}:${b.queryBuilder.timeColumn}:${b.pollInterval}`;
-      if (!this.groups.has(key)) {
-        this.groups.set(key, {
+      if (b.queryMode === 'builder' && b.queryBuilder) {
+        const qb = b.queryBuilder;
+        const key = `${b.dataSourceId}:${qb.table}:${qb.filterColumn}:${qb.valueColumn}:${qb.timeColumn}`;
+        if (!this.builderGroups.has(key)) {
+          this.builderGroups.set(key, {
+            dataSourceId: b.dataSourceId,
+            table: qb.table,
+            valueColumn: qb.valueColumn,
+            timeColumn: qb.timeColumn,
+            filterColumn: qb.filterColumn,
+            tags: new Map(),
+          });
+        }
+        this.builderGroups.get(key)!.tags.set(b.tagId, {
+          filterValue: qb.filterValue,
+          transform: b.transform,
+        });
+      } else if (b.queryMode === 'raw' && b.queryText) {
+        this.rawBindings.set(b.tagId, {
+          tagId: b.tagId,
           dataSourceId: b.dataSourceId,
-          table: b.queryBuilder.table,
-          valueColumn: b.queryBuilder.valueColumn,
-          timeColumn: b.queryBuilder.timeColumn,
-          filterColumn: b.queryBuilder.filterColumn,
-          pollInterval: b.pollInterval,
-          tags: new Map(),
+          queryText: b.queryText,
         });
       }
-      this.groups.get(key)!.tags.set(b.tagId, {
-        filterValue: b.queryBuilder.filterValue,
-        transform: b.transform,
-      });
     }
 
-    for (const [key, group] of this.groups) {
-      if (this.timers.has(key)) continue;
-      // Set timer first to prevent concurrent entry from re-creating it
-      const timer = setInterval(() => this.pollGroup(key, group), group.pollInterval * 1000);
-      timer.unref();
-      this.timers.set(key, timer);
-      // Then do initial poll (awaited for test compatibility)
-      await this.pollGroup(key, group);
-    }
+    const timer = setInterval(() => { void this.pollNow(); }, intervalSeconds * 1000);
+    if (typeof (timer as NodeJS.Timer).unref === 'function') (timer as NodeJS.Timer).unref();
+    this.timer = timer;
+
+    await this.pollNow();
   }
 
-  stopForDisplay(displayId: string): void {
-    const tagIds = this.displayTags.get(displayId) ?? [];
-    this.displayTags.delete(displayId);
-
-    for (const [key, group] of this.groups) {
-      for (const tagId of tagIds) {
-        group.tags.delete(tagId);
-        this.cache.delete(tagId);
-      }
-      if (group.tags.size === 0) {
-        this.groups.delete(key);
-        const timer = this.timers.get(key);
-        if (timer) {
-          clearInterval(timer);
-          this.timers.delete(key);
-        }
-      }
+  stop(): void {
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
     }
+    this.builderGroups.clear();
+    this.rawBindings.clear();
+    this.cache.clear();
+  }
+
+  setInterval(intervalSeconds: number): void {
+    if (this.timer) clearInterval(this.timer);
+    const timer = setInterval(() => { void this.pollNow(); }, intervalSeconds * 1000);
+    if (typeof (timer as NodeJS.Timer).unref === 'function') (timer as NodeJS.Timer).unref();
+    this.timer = timer;
+  }
+
+  async pollNow(): Promise<void> {
+    await Promise.all([
+      ...[...this.builderGroups.entries()].map(([key, group]) => this.pollBuilderGroup(key, group)),
+      ...[...this.rawBindings.values()].map((rb) => this.pollRawBinding(rb)),
+    ]);
   }
 
   getBatchUpdate(tagIds: string[]): TagUpdate[] {
@@ -102,10 +113,14 @@ export class BatchDbPoller {
   }
 
   activeGroupCount(): number {
-    return this.groups.size;
+    return this.builderGroups.size;
   }
 
-  private async pollGroup(key: string, group: PollGroup): Promise<void> {
+  activeRawCount(): number {
+    return this.rawBindings.size;
+  }
+
+  private async pollBuilderGroup(_key: string, group: BuilderGroup): Promise<void> {
     const tagEntries = [...group.tags.entries()];
     if (!tagEntries.length) return;
 
@@ -128,14 +143,14 @@ export class BatchDbPoller {
         );
         await client.query('COMMIT');
 
-        for (const row of result.rows) {
+        for (const row of result.rows as Array<{ filter_val: string; value: unknown }>) {
           for (const [tagId, info] of group.tags) {
             if (info.filterValue !== row.filter_val) continue;
             let value: unknown = row.value;
             if (info.transform?.expression && typeof value === 'number') {
               try {
-                const result2 = evaluate(info.transform.expression, { value });
-                if (typeof result2 === 'number' && isFinite(result2)) value = result2;
+                const r = evaluate(info.transform.expression, { value });
+                if (typeof r === 'number' && isFinite(r)) value = r;
               } catch { /* use raw */ }
             }
             const update: TagUpdate = { tagId, value, timestamp: Date.now(), quality: 'good' };
@@ -144,7 +159,7 @@ export class BatchDbPoller {
           }
         }
       } catch (innerErr) {
-        try { await client.query('ROLLBACK'); } catch { /* ignore rollback failure */ }
+        try { await client.query('ROLLBACK'); } catch { /* ignore */ }
         throw innerErr;
       } finally {
         client.release();
@@ -156,6 +171,34 @@ export class BatchDbPoller {
         this.cache.set(tagId, update);
         this.emit(update);
       }
+    }
+  }
+
+  private async pollRawBinding(rb: RawBinding): Promise<void> {
+    try {
+      const pool = await dataSourceManager.getPool(rb.dataSourceId);
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN READ ONLY');
+        await client.query("SET LOCAL statement_timeout = '5000ms'");
+        const result = await client.query(rb.queryText);
+        await client.query('COMMIT');
+
+        const row = (result.rows as Array<{ value: unknown }>)[0];
+        const value = row?.value ?? null;
+        const update: TagUpdate = { tagId: rb.tagId, value, timestamp: Date.now(), quality: 'good' };
+        this.cache.set(rb.tagId, update);
+        this.emit(update);
+      } catch (innerErr) {
+        try { await client.query('ROLLBACK'); } catch { /* ignore */ }
+        throw innerErr;
+      } finally {
+        client.release();
+      }
+    } catch {
+      const update: TagUpdate = { tagId: rb.tagId, value: null, timestamp: Date.now(), quality: 'error' };
+      this.cache.set(rb.tagId, update);
+      this.emit(update);
     }
   }
 }
