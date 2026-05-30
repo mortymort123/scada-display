@@ -64,6 +64,10 @@ export async function POST(
       timestamp = row?.ts ?? null;
     } else {
       const queryText = binding.queryText as string;
+      const validation = validateRawQuery(queryText);
+      if (!validation.valid) {
+        return Response.json({ error: 'invalid_query', message: validation.error }, { status: 400 });
+      }
       const result = await client.query(queryText);
       const row = (result.rows as Array<{ value: unknown }>)[0];
       value = row?.value ?? null;

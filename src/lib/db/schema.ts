@@ -202,7 +202,7 @@ export const tagBindings = scadaApp.table('tag_bindings', {
   dataSourceId: uuid('data_source_id')
     .references(() => dataSources.id, { onDelete: 'restrict' })
     .notNull(),
-  queryBuilder: jsonb('query_builder').notNull(),
+  queryBuilder: jsonb('query_builder'),
   queryMode: varchar('query_mode', { length: 20 }).notNull().default('builder'),
   queryText: text('query_text'),
   transform: jsonb('transform'),

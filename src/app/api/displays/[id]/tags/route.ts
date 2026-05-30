@@ -144,6 +144,14 @@ export async function PUT(
     return Response.json({ error: 'invalid_input', issues: parsed.error.flatten() }, { status: 400 });
   }
 
+  // Raw mode bindings require admin role
+  const hasRawBindings = parsed.data.tags?.some(
+    (t: { binding?: { queryMode?: string } }) => t.binding?.queryMode === 'raw'
+  );
+  if (hasRawBindings && !hasRole(session.user.role, 'admin')) {
+    return Response.json({ error: 'forbidden' }, { status: 403 });
+  }
+
   const db = getDb();
   await db.transaction(async (tx) => {
     await tx.delete(tags).where(eq(tags.displayId, displayId));

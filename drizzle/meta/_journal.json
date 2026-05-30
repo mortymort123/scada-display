@@ -50,6 +50,13 @@
       "when": 1780153800000,
       "tag": "0006_tiny_corsair",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1780155850095,
+      "tag": "0007_empty_scarecrow",
+      "breakpoints": true
     }
   ]
 }

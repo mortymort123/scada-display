@@ -146,6 +146,7 @@ async function main() {
     });
 
     socket.on('setRefreshInterval', ({ displayId, interval }: { displayId: string; interval: number }) => {
+      if ((socket.data as { subscribedDisplayId?: string }).subscribedDisplayId !== displayId) return;
       if (!displayId || typeof interval !== 'number') return;
       const map = viewerIntervals.get(displayId);
       if (!map) return;
@@ -157,10 +158,11 @@ async function main() {
       }
       const poller = pollers.get(displayId);
       if (poller && map.size > 0) poller.setInterval(effectiveInterval(displayId));
-      else if (poller && map.size === 0) poller.setInterval(60);
+      else if (poller && map.size === 0) poller.setInterval(effectiveInterval(displayId));
     });
 
     socket.on('refreshNow', ({ displayId }: { displayId: string }) => {
+      if ((socket.data as { subscribedDisplayId?: string }).subscribedDisplayId !== displayId) return;
       if (!displayId) return;
       const poller = pollers.get(displayId);
       if (poller) void poller.pollNow();
