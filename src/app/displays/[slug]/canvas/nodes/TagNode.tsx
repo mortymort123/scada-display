@@ -1,6 +1,7 @@
 'use client';
 import { memo } from 'react';
 import type { TagNodeData } from '@/lib/canvas/db-to-flow';
+import { formatValue } from '@/lib/units';
 
 export function resolveThresholdColor(
   value: number,
@@ -22,10 +23,11 @@ function TagNodeInner({ data }: { data: TagNodeData }) {
       displayValue = 'ERR';
       borderColor = '#ef4444';
     } else {
-      const unitConfig = data.binding?.unitConfig;
-      const decimals = unitConfig?.decimals ?? 1;
-      const suffix = unitConfig?.suffix ?? '';
-      displayValue = `${num.toFixed(decimals)}${suffix ? ` ${suffix}` : ''}`;
+      displayValue = formatValue(
+        num,
+        data.binding?.unitConfig ?? null,
+        data.binding?.enumMap ?? null,
+      );
       const color = resolveThresholdColor(num, data.thresholds ?? []);
       if (color) borderColor = color;
     }
