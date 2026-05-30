@@ -107,8 +107,9 @@ const TagUpsertSchema = z.object({
   })),
   binding: z.object({
     dataSourceId: z.string().uuid(),
-    queryBuilder: QueryBuilderSchema,
-    pollInterval: z.number().int().min(1),
+    queryMode: z.enum(['builder', 'raw']),
+    queryBuilder: QueryBuilderSchema.nullable().optional(),
+    queryText: z.string().min(1).nullable().optional(),
     transform: z.object({ expression: z.string().min(1) }).nullable(),
     unitConfig: UnitConfigSchema.optional(),
     enumMap: z.record(z.string(), z.string()).nullable().optional(),
@@ -165,8 +166,9 @@ export async function PUT(
           tagsWithBinding.map((t) => ({
             tagId: t.id,
             dataSourceId: t.binding!.dataSourceId,
-            queryBuilder: t.binding!.queryBuilder,
-            pollInterval: t.binding!.pollInterval,
+            queryMode: t.binding!.queryMode,
+            queryBuilder: t.binding!.queryBuilder ?? null,
+            queryText: t.binding!.queryText ?? null,
             transform: t.binding!.transform,
             unitConfig: t.binding!.unitConfig ?? null,
             enumMap: t.binding!.enumMap ?? null,

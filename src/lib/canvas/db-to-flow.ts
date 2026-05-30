@@ -80,14 +80,15 @@ export interface TagNodeData {
   binding: {
     id: string;
     dataSourceId: string;
+    queryMode: 'builder' | 'raw';
+    queryText: string | null;
     queryBuilder: {
       table: string;
       valueColumn: string;
       timeColumn: string;
       filterColumn: string;
       filterValue: string;
-    };
-    pollInterval: number;
+    } | null;
     transform: { expression: string } | null;
     unitConfig: UnitConfig | null;
     enumMap: Record<string, string> | null;
