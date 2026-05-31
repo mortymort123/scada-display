@@ -531,3 +531,47 @@ describe('PUT /api/displays/:id/tags — maxAgeMinutes', () => {
     expect(tag.binding.maxAgeMinutes).toBeNull();
   });
 });
+
+describe('POST /api/tags/test (anonymous) — rowCount', () => {
+  beforeEach(() => startTestDb());
+
+  it('returns rowCount alongside value', async () => {
+    const uid = await seedDesigner();
+    await seedDisplay(uid);
+    const dsId = await seedDataSource();
+    const body = {
+      dataSourceId: dsId,
+      queryMode: 'builder',
+      queryBuilder: {
+        table: 'sensor_readings',
+        valueColumn: 'value',
+        timeColumn: 'ts',
+        filterColumn: 'sensor_id',
+        filterValue: 'TEMP-001',
+      },
+      transform: null,
+    };
+    const res = await TEST_BINDING_ANON(req('POST', body));
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json).toHaveProperty('rowCount');
+    expect(typeof json.rowCount).toBe('number');
+  });
+});
+
+describe('POST /api/tags/:id/test (saved binding) — rowCount', () => {
+  beforeEach(() => startTestDb());
+
+  it('returns rowCount alongside value', async () => {
+    const uid = await seedDesigner();
+    const did = await seedDisplay(uid);
+    const dsId = await seedDataSource();
+    const tagId = await seedTagWithBinding(did, dsId, null);
+    const ctx = { params: Promise.resolve({ id: tagId }) };
+    const res = await TEST_BINDING(req('POST'), ctx);
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json).toHaveProperty('rowCount');
+    expect(typeof json.rowCount).toBe('number');
+  });
+});

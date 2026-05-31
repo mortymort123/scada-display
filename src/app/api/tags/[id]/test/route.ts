@@ -42,6 +42,7 @@ export async function POST(
 
     let value: unknown = null;
     let timestamp: unknown = null;
+    let rowCount = 0;
 
     if (queryMode === 'builder') {
       const qb = binding.queryBuilder as {
@@ -62,6 +63,7 @@ export async function POST(
       const row = (result.rows as Array<{ value: unknown; ts: unknown }>)[0];
       value = row?.value ?? null;
       timestamp = row?.ts ?? null;
+      rowCount = result.rows.length;
     } else {
       const queryText = binding.queryText as string;
       const validation = validateRawQuery(queryText);
@@ -71,9 +73,10 @@ export async function POST(
       const result = await client.query(queryText);
       const row = (result.rows as Array<{ value: unknown }>)[0];
       value = row?.value ?? null;
+      rowCount = result.rows.length;
     }
 
-    return Response.json({ value, timestamp });
+    return Response.json({ value, timestamp, rowCount });
   } catch {
     return Response.json({ error: 'query_failed' }, { status: 500 });
   } finally {

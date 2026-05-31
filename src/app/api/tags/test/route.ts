@@ -59,6 +59,8 @@ export async function POST(req: Request): Promise<Response> {
     let value: unknown = null;
     let timestamp: unknown = null;
 
+    let rowCount = 0;
+
     if (parsed.data.queryMode === 'builder') {
       const qb = parsed.data.queryBuilder;
       const result = await client.query(
@@ -68,6 +70,7 @@ export async function POST(req: Request): Promise<Response> {
       const row = (result.rows as Array<{ value: unknown; ts: unknown }>)[0];
       value = row?.value ?? null;
       timestamp = row?.ts ?? null;
+      rowCount = result.rows.length;
     } else {
       const validation = validateRawQuery(parsed.data.queryText);
       if (!validation.valid) {
@@ -76,9 +79,10 @@ export async function POST(req: Request): Promise<Response> {
       const result = await client.query(parsed.data.queryText);
       const row = (result.rows as Array<{ value: unknown }>)[0];
       value = row?.value ?? null;
+      rowCount = result.rows.length;
     }
 
-    return Response.json({ value, timestamp });
+    return Response.json({ value, timestamp, rowCount });
   } catch {
     return Response.json({ error: 'query_failed' }, { status: 500 });
   } finally {
