@@ -178,4 +178,54 @@ describe('BatchDbPoller (per-display)', () => {
     expect(emit).toHaveBeenCalledWith(expect.objectContaining({ tagId: 'tag-1', value: 42 }));
     expect(emit).toHaveBeenCalledWith(expect.objectContaining({ tagId: 'tag-raw', value: 55 }));
   });
+
+  it('builder update timestamp matches sensor row.ts (Date)', async () => {
+    const sensorDate = new Date('2025-06-01T10:00:00Z');
+    const emit = vi.fn();
+    vi.mocked(dataSourceManager.getPool).mockResolvedValue({
+      connect: vi.fn().mockResolvedValue(makeClient([
+        { filter_val: 'TEMP-001', value: 42.5, ts: sensorDate },
+      ])),
+    } as any);
+
+    const poller = new BatchDbPoller(emit);
+    await poller.startForDisplay([BUILDER_BINDING], 5);
+
+    expect(emit).toHaveBeenCalledWith(
+      expect.objectContaining({ tagId: 'tag-1', timestamp: sensorDate.getTime() }),
+    );
+  });
+
+  it('builder update timestamp matches sensor row.ts (number epoch)', async () => {
+    const epoch = 1748779200000;
+    const emit = vi.fn();
+    vi.mocked(dataSourceManager.getPool).mockResolvedValue({
+      connect: vi.fn().mockResolvedValue(makeClient([
+        { filter_val: 'TEMP-001', value: 42.5, ts: epoch },
+      ])),
+    } as any);
+
+    const poller = new BatchDbPoller(emit);
+    await poller.startForDisplay([BUILDER_BINDING], 5);
+
+    expect(emit).toHaveBeenCalledWith(
+      expect.objectContaining({ tagId: 'tag-1', timestamp: epoch }),
+    );
+  });
+
+  it('raw binding timestamp is approximately Date.now()', async () => {
+    const before = Date.now();
+    const emit = vi.fn();
+    vi.mocked(dataSourceManager.getPool).mockResolvedValue({
+      connect: vi.fn().mockResolvedValue(makeClient([{ value: 99 }])),
+    } as any);
+
+    const poller = new BatchDbPoller(emit);
+    await poller.startForDisplay([RAW_BINDING], 5);
+    const after = Date.now();
+
+    const call = emit.mock.calls[0][0] as { timestamp: number };
+    expect(call.timestamp).toBeGreaterThanOrEqual(before);
+    expect(call.timestamp).toBeLessThanOrEqual(after);
+  });
 });

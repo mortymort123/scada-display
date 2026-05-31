@@ -137,7 +137,8 @@ export class BatchDbPoller {
         const result = await client.query(
           `SELECT DISTINCT ON (${group.filterColumn})
              ${group.filterColumn} AS filter_val,
-             ${group.valueColumn} AS value
+             ${group.valueColumn} AS value,
+             ${group.timeColumn} AS ts
            FROM ${group.table}
            WHERE ${group.filterColumn} = ANY($1)
            ORDER BY ${group.filterColumn}, ${group.timeColumn} DESC`,
@@ -145,7 +146,7 @@ export class BatchDbPoller {
         );
         await client.query('COMMIT');
 
-        for (const row of result.rows as Array<{ filter_val: string; value: unknown }>) {
+        for (const row of result.rows as Array<{ filter_val: string; value: unknown; ts: unknown }>) {
           for (const [tagId, info] of group.tags) {
             if (info.filterValue !== row.filter_val) continue;
             let value: unknown = row.value;
@@ -155,7 +156,8 @@ export class BatchDbPoller {
                 if (typeof r === 'number' && isFinite(r)) value = r;
               } catch { /* use raw */ }
             }
-            const update: TagUpdate = { tagId, value, timestamp: Date.now(), quality: 'good' };
+            const sensorTs = row.ts instanceof Date ? row.ts.getTime() : Number(row.ts);
+            const update: TagUpdate = { tagId, value, timestamp: sensorTs, quality: 'good' };
             this.cache.set(tagId, update);
             this.emit(update);
           }
