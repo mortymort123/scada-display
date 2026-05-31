@@ -416,7 +416,7 @@ function DiagramCanvasInner({
     });
 
     socket.on('disconnect', () => setSocketStatus('disconnected'));
-    socket.on('reconnect_attempt', () => setSocketStatus('reconnecting'));
+    socket.io.on('reconnect_attempt', () => setSocketStatus('reconnecting'));
 
     socket.on('batch_update', ({ updates }: { updates: Array<{ tagId: string; value: unknown; timestamp: number; quality: string }> }) => {
       setNodes((nds) =>
@@ -441,6 +441,7 @@ function DiagramCanvasInner({
 
     return () => {
       socket.emit('unsubscribe', { displayId });
+      socket.io.off('reconnect_attempt');
       socket.disconnect();
       socketRef.current = null;
       setSocketStatus('disconnected');
@@ -459,7 +460,7 @@ function DiagramCanvasInner({
       <div className="flex shrink-0 items-center gap-2 border-b bg-white px-3 py-2">
         <span className="font-medium text-sm">{localName}</span>
         <div className="ml-auto flex items-center gap-2">
-          <ConnectionStatus status={socketStatus} />
+          {!editMode && <ConnectionStatus status={socketStatus} />}
           {isDesigner && (
             <button
               onClick={() => setSettingsOpen((o) => !o)}
