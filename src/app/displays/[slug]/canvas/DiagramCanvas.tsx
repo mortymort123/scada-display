@@ -35,6 +35,14 @@ import { useRouter } from 'next/navigation';
 const nodeTypes = { background: BackgroundNode, shape: ShapeNode, image: ImageNode, tag: TagNode };
 const BACKGROUND_NODE_ID = '__background__';
 
+function ConnectionStatus({ status }: { status: 'connected' | 'reconnecting' | 'disconnected' }) {
+  if (status === 'connected')
+    return <div className="h-2 w-2 rounded-full bg-blue-500" title="Connected" />;
+  if (status === 'reconnecting')
+    return <div className="h-2 w-2 animate-pulse rounded-full bg-yellow-600" title="Reconnecting…" />;
+  return <div className="h-2 w-2 rounded-full bg-gray-400" title="Disconnected" />;
+}
+
 interface DiagramCanvasProps {
   displayId: string;
   displayName: string;
@@ -68,6 +76,7 @@ function DiagramCanvasInner({
   const [selectedEdge, setSelectedEdge] = useState<Edge | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<'idle' | 'uploading' | 'error'>('idle');
+  const [socketStatus, setSocketStatus] = useState<'connected' | 'reconnecting' | 'disconnected'>('disconnected');
 
   const [localName, setLocalName] = useState(displayName);
   const [localDesc, setLocalDesc] = useState(displayDescription);
@@ -391,26 +400,40 @@ function DiagramCanvasInner({
 
   useEffect(() => {
     if (editMode) return;
-    const socket = io({ path: '/api/realtime' });
+    const socket = io({
+      path: '/api/realtime',
+      reconnection: true,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000,
+      randomizationFactor: 0.3,
+      reconnectionAttempts: Infinity,
+    });
     socketRef.current = socket;
-    socket.emit('subscribe', { displayId, refreshInterval: viewerIntervalRef.current });
 
-    socket.on('batch_update', ({ updates }: { updates: Array<{ tagId: string; value: unknown; quality: string }> }) => {
+    socket.on('connect', () => {
+      setSocketStatus('connected');
+      socket.emit('subscribe', { displayId, refreshInterval: viewerIntervalRef.current });
+    });
+
+    socket.on('disconnect', () => setSocketStatus('disconnected'));
+    socket.on('reconnect_attempt', () => setSocketStatus('reconnecting'));
+
+    socket.on('batch_update', ({ updates }: { updates: Array<{ tagId: string; value: unknown; timestamp: number; quality: string }> }) => {
       setNodes((nds) =>
         nds.map((n) => {
           if (n.type !== 'tag') return n;
           const u = updates.find((upd) => upd.tagId === n.id);
           if (!u) return n;
-          return { ...n, data: { ...n.data, liveValue: u.value, quality: u.quality } };
+          return { ...n, data: { ...n.data, liveValue: u.value, liveTimestamp: u.timestamp, quality: u.quality } };
         }),
       );
     });
 
-    socket.on('tag_update', ({ tagId, value, quality }: { tagId: string; value: unknown; quality: string }) => {
+    socket.on('tag_update', ({ tagId, value, timestamp, quality }: { tagId: string; value: unknown; timestamp: number; quality: string }) => {
       setNodes((nds) =>
         nds.map((n) =>
           n.id === tagId && n.type === 'tag'
-            ? { ...n, data: { ...n.data, liveValue: value, quality } }
+            ? { ...n, data: { ...n.data, liveValue: value, liveTimestamp: timestamp, quality } }
             : n,
         ),
       );
@@ -420,6 +443,7 @@ function DiagramCanvasInner({
       socket.emit('unsubscribe', { displayId });
       socket.disconnect();
       socketRef.current = null;
+      setSocketStatus('disconnected');
     };
   }, [displayId, editMode]);
 
@@ -435,6 +459,7 @@ function DiagramCanvasInner({
       <div className="flex shrink-0 items-center gap-2 border-b bg-white px-3 py-2">
         <span className="font-medium text-sm">{localName}</span>
         <div className="ml-auto flex items-center gap-2">
+          <ConnectionStatus status={socketStatus} />
           {isDesigner && (
             <button
               onClick={() => setSettingsOpen((o) => !o)}
