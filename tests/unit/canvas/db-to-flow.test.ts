@@ -193,3 +193,43 @@ describe('dbTagToNode', () => {
     expect((node.data as TagNodeData).label).toBe('Temp');
   });
 });
+
+const BASE_BINDING = {
+  id: 'b1',
+  dataSourceId: 'ds-1',
+  queryMode: 'builder' as const,
+  queryText: null,
+  queryBuilder: { table: 't', valueColumn: 'v', timeColumn: 'ts', filterColumn: 'f', filterValue: 'x' },
+  transform: null,
+  unitConfig: null,
+  enumMap: null,
+};
+
+describe('dbTagToNode — maxAgeMinutes resolution', () => {
+  it('resolves null maxAgeMinutes to 30 (default)', () => {
+    const tag: TagRow = { id: 't1', label: 'T', x: 0, y: 0, thresholds: [],
+      binding: { ...BASE_BINDING, maxAgeMinutes: null } };
+    const node = dbTagToNode(tag, 1920, 1080);
+    expect((node.data as TagNodeData).maxAgeMinutes).toBe(30);
+  });
+
+  it('resolves 0 maxAgeMinutes to undefined (disabled)', () => {
+    const tag: TagRow = { id: 't1', label: 'T', x: 0, y: 0, thresholds: [],
+      binding: { ...BASE_BINDING, maxAgeMinutes: 0 } };
+    const node = dbTagToNode(tag, 1920, 1080);
+    expect((node.data as TagNodeData).maxAgeMinutes).toBeUndefined();
+  });
+
+  it('passes through explicit positive maxAgeMinutes', () => {
+    const tag: TagRow = { id: 't1', label: 'T', x: 0, y: 0, thresholds: [],
+      binding: { ...BASE_BINDING, maxAgeMinutes: 5 } };
+    const node = dbTagToNode(tag, 1920, 1080);
+    expect((node.data as TagNodeData).maxAgeMinutes).toBe(5);
+  });
+
+  it('sets maxAgeMinutes to undefined when binding is null', () => {
+    const tag: TagRow = { id: 't1', label: 'T', x: 0, y: 0, thresholds: [], binding: null };
+    const node = dbTagToNode(tag, 1920, 1080);
+    expect((node.data as TagNodeData).maxAgeMinutes).toBeUndefined();
+  });
+});

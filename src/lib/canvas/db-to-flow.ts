@@ -92,9 +92,12 @@ export interface TagNodeData {
     transform: { expression: string } | null;
     unitConfig: UnitConfig | null;
     enumMap: Record<string, string> | null;
+    maxAgeMinutes?: number | null;
   } | null;
   liveValue?: unknown;
-  quality?: 'good' | 'error';
+  liveTimestamp?: number;
+  maxAgeMinutes?: number;
+  quality?: 'good' | 'stale' | 'error';
   [key: string]: unknown;
 }
 
@@ -113,6 +116,9 @@ export function dbTagToNode(
   canvasHeight: number,
 ): Node {
   const position = percentToPixels(tag.x, tag.y, canvasWidth, canvasHeight);
+  const maxAgeMinutes = tag.binding?.maxAgeMinutes === 0
+    ? undefined
+    : (tag.binding?.maxAgeMinutes ?? (tag.binding ? 30 : undefined));
   return {
     id: tag.id,
     type: 'tag',
@@ -122,6 +128,7 @@ export function dbTagToNode(
       label: tag.label,
       thresholds: (tag.thresholds as TagNodeData['thresholds']) ?? [],
       binding: tag.binding,
+      maxAgeMinutes,
     } satisfies TagNodeData,
     zIndex: 10,
     draggable: true,
