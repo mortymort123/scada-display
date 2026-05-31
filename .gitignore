@@ -45,6 +45,10 @@ next-env.d.ts
 /dist
 /logs
 /coverage
+/test-results
+
+# Tooling artifacts
+.understand-anything/
 
 # Docker
 docker-compose.override.yml
