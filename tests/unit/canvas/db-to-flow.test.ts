@@ -213,6 +213,14 @@ describe('dbTagToNode — maxAgeMinutes resolution', () => {
     expect((node.data as TagNodeData).maxAgeMinutes).toBe(30);
   });
 
+  it('resolves absent maxAgeMinutes field to 30 (same as null)', () => {
+    // BASE_BINDING has no maxAgeMinutes key — field is absent/undefined
+    const tag: TagRow = { id: 't1', label: 'T', x: 0, y: 0, thresholds: [],
+      binding: { ...BASE_BINDING } };
+    const node = dbTagToNode(tag, 1920, 1080);
+    expect((node.data as TagNodeData).maxAgeMinutes).toBe(30);
+  });
+
   it('resolves 0 maxAgeMinutes to undefined (disabled)', () => {
     const tag: TagRow = { id: 't1', label: 'T', x: 0, y: 0, thresholds: [],
       binding: { ...BASE_BINDING, maxAgeMinutes: 0 } };

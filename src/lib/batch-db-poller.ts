@@ -20,7 +20,7 @@ export interface TagUpdate {
   tagId: string;
   value: unknown;
   timestamp: number;
-  quality: 'good' | 'error';
+  quality: 'good' | 'error'; // 'stale' is computed client-side; server never emits it
 }
 
 interface BuilderGroup {
