@@ -228,4 +228,22 @@ describe('BatchDbPoller (per-display)', () => {
     expect(call.timestamp).toBeGreaterThanOrEqual(before);
     expect(call.timestamp).toBeLessThanOrEqual(after);
   });
+
+  it('builder timestamp falls back to Date.now() when row.ts is null', async () => {
+    const before = Date.now();
+    const emit = vi.fn();
+    vi.mocked(dataSourceManager.getPool).mockResolvedValue({
+      connect: vi.fn().mockResolvedValue(makeClient([
+        { filter_val: 'TEMP-001', value: 42.5, ts: null },
+      ])),
+    } as any);
+
+    const poller = new BatchDbPoller(emit);
+    await poller.startForDisplay([BUILDER_BINDING], 5);
+    const after = Date.now();
+
+    const call = emit.mock.calls[0][0] as { timestamp: number };
+    expect(call.timestamp).toBeGreaterThanOrEqual(before);
+    expect(call.timestamp).toBeLessThanOrEqual(after);
+  });
 });

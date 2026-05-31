@@ -156,7 +156,8 @@ export class BatchDbPoller {
                 if (typeof r === 'number' && isFinite(r)) value = r;
               } catch { /* use raw */ }
             }
-            const sensorTs = row.ts instanceof Date ? row.ts.getTime() : Number(row.ts);
+            const rawTs = row.ts instanceof Date ? row.ts.getTime() : Number(row.ts);
+            const sensorTs = isFinite(rawTs) && rawTs > 0 ? rawTs : Date.now();
             const update: TagUpdate = { tagId, value, timestamp: sensorTs, quality: 'good' };
             this.cache.set(tagId, update);
             this.emit(update);
