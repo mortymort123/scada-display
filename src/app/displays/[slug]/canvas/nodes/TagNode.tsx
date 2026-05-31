@@ -28,6 +28,7 @@ function TagNodeInner({ data }: { data: TagNodeData }) {
       const stale = ageMs > data.maxAgeMinutes! * 60_000;
       setIsStale(stale);
       if (stale) setAgeLabel(formatAge(ageMs));
+      else setAgeLabel('');
     }
     check();
     const id = setInterval(check, 5_000);

@@ -222,7 +222,7 @@ export function TagConfigPanel({ node, userRole }: { node: Node; userRole: strin
     try {
       const body = queryMode === 'raw'
         ? { queryMode: 'raw', dataSourceId: data.binding.dataSourceId, queryText: data.binding.queryText }
-        : { dataSourceId: data.binding.dataSourceId, queryBuilder: data.binding.queryBuilder, transform: data.binding.transform };
+        : { queryMode: 'builder' as const, dataSourceId: data.binding.dataSourceId, queryBuilder: data.binding.queryBuilder, transform: data.binding.transform };
       const res = await fetch('/api/tags/test', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
