@@ -113,6 +113,7 @@ const TagUpsertSchema = z.object({
     transform: z.object({ expression: z.string().min(1) }).nullable(),
     unitConfig: UnitConfigSchema.optional(),
     enumMap: z.record(z.string(), z.string()).nullable().optional(),
+    maxAgeMinutes: z.number().int().min(0).nullable().optional(),
   }).nullable(),
 });
 
@@ -180,6 +181,7 @@ export async function PUT(
             transform: t.binding!.transform,
             unitConfig: t.binding!.unitConfig ?? null,
             enumMap: t.binding!.enumMap ?? null,
+            maxAgeMinutes: t.binding!.maxAgeMinutes ?? null,
           })),
         );
       }

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { startTestDb } from '../helpers/db';
 import { hashPassword } from '@/lib/password';
 
@@ -58,6 +59,24 @@ async function seedDataSource() {
      VALUES ('DS', 'h', 5432, 'd', 'public', 'u', 'enc.enc.enc', 'require') RETURNING id`,
   );
   return ds.id;
+}
+
+async function seedTagWithBinding(displayId: string, dsId: string, maxAgeMinutes: number | null) {
+  const { pool } = await startTestDb();
+  const { rows: [tag] } = await pool.query<{ id: string }>(
+    `INSERT INTO scada_app.tags (display_id, label, x, y)
+     VALUES ($1, 'Temp', 10, 10) RETURNING id`,
+    [displayId],
+  );
+  await pool.query(
+    `INSERT INTO scada_app.tag_bindings
+       (tag_id, data_source_id, query_mode, query_builder, max_age_minutes)
+     VALUES ($1, $2, 'builder',
+       '{"table":"t","valueColumn":"v","timeColumn":"ts","filterColumn":"f","filterValue":"x"}'::jsonb,
+       $3)`,
+    [tag.id, dsId, maxAgeMinutes],
+  );
+  return tag.id;
 }
 
 const TAG_BODY = { label: 'Zone Temp', x: 25.0, y: 30.0 };
@@ -429,5 +448,86 @@ describe('POST /api/tags/test (body-supplied config)', () => {
     vi.mocked(auth).mockResolvedValueOnce(null as any);
     const res = await TEST_BINDING_ANON(req('POST', {}));
     expect(res.status).toBe(401);
+  });
+});
+
+describe('GET /api/displays/:id/tags — maxAgeMinutes', () => {
+  beforeEach(() => startTestDb());
+
+  it('returns maxAgeMinutes from binding (null when unset)', async () => {
+    const uid = await seedDesigner();
+    const did = await seedDisplay(uid);
+    const dsId = await seedDataSource();
+    await seedTagWithBinding(did, dsId, null);
+    const res = await GET(req('GET'), { params: Promise.resolve({ id: did }) });
+    const [tag] = await res.json();
+    expect(tag.binding.maxAgeMinutes).toBeNull();
+  });
+
+  it('returns maxAgeMinutes from binding when set', async () => {
+    const uid = await seedDesigner();
+    const did = await seedDisplay(uid);
+    const dsId = await seedDataSource();
+    await seedTagWithBinding(did, dsId, 10);
+    const res = await GET(req('GET'), { params: Promise.resolve({ id: did }) });
+    const [tag] = await res.json();
+    expect(tag.binding.maxAgeMinutes).toBe(10);
+  });
+});
+
+describe('PUT /api/displays/:id/tags — maxAgeMinutes', () => {
+  beforeEach(() => startTestDb());
+
+  it('saves maxAgeMinutes from binding payload', async () => {
+    const uid = await seedDesigner();
+    const did = await seedDisplay(uid);
+    const dsId = await seedDataSource();
+    const tagId = randomUUID();
+    const ctx = { params: Promise.resolve({ id: did }) };
+    const payload = {
+      tags: [{
+        id: tagId, label: 'T', x: 10, y: 10, thresholds: [],
+        binding: {
+          dataSourceId: dsId,
+          queryMode: 'builder' as const,
+          queryBuilder: { table: 't', valueColumn: 'v', timeColumn: 'ts', filterColumn: 'f', filterValue: 'x' },
+          queryText: null,
+          transform: null,
+          unitConfig: null,
+          enumMap: null,
+          maxAgeMinutes: 15,
+        },
+      }],
+    };
+    await PUT_TAGS(req('PUT', payload), ctx);
+    const getRes = await GET(req('GET'), ctx);
+    const [tag] = await getRes.json();
+    expect(tag.binding.maxAgeMinutes).toBe(15);
+  });
+
+  it('saves null maxAgeMinutes when omitted', async () => {
+    const uid = await seedDesigner();
+    const did = await seedDisplay(uid);
+    const dsId = await seedDataSource();
+    const tagId = randomUUID();
+    const ctx = { params: Promise.resolve({ id: did }) };
+    const payload = {
+      tags: [{
+        id: tagId, label: 'T', x: 10, y: 10, thresholds: [],
+        binding: {
+          dataSourceId: dsId,
+          queryMode: 'builder' as const,
+          queryBuilder: { table: 't', valueColumn: 'v', timeColumn: 'ts', filterColumn: 'f', filterValue: 'x' },
+          queryText: null,
+          transform: null,
+          unitConfig: null,
+          enumMap: null,
+        },
+      }],
+    };
+    await PUT_TAGS(req('PUT', payload), ctx);
+    const getRes = await GET(req('GET'), ctx);
+    const [tag] = await getRes.json();
+    expect(tag.binding.maxAgeMinutes).toBeNull();
   });
 });
