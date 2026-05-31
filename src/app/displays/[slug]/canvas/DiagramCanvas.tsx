@@ -347,6 +347,7 @@ function DiagramCanvasInner({
                 transform: d.binding.transform,
                 unitConfig: d.binding.unitConfig ?? null,
                 enumMap: d.binding.enumMap ?? null,
+                maxAgeMinutes: d.binding.maxAgeMinutes ?? null,
               }
             : null,
         };

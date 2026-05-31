@@ -229,7 +229,7 @@ export function TagConfigPanel({ node, userRole }: { node: Node; userRole: strin
         body: JSON.stringify(body),
       });
       const json = await res.json();
-      setTestResult(json.error ? `Error: ${json.error}` : `Value: ${json.value}`);
+      setTestResult(json.error ? `Error: ${json.error}` : `Rows: ${json.rowCount} — Value: ${json.value}`);
     } catch {
       setTestResult('Network error');
     } finally {
@@ -451,6 +451,25 @@ export function TagConfigPanel({ node, userRole }: { node: Node; userRole: strin
                 </>
               )}
             </div>
+
+            {data.binding && (
+              <div className="mt-2 flex flex-col gap-1">
+                <label className="text-xs font-medium text-gray-500">Stale after (min)</label>
+                <input
+                  type="number"
+                  min={0}
+                  placeholder="default (30)"
+                  className="w-28 rounded border px-1 py-0.5 text-xs"
+                  value={data.binding.maxAgeMinutes ?? ''}
+                  onChange={(e) =>
+                    updateBinding({
+                      maxAgeMinutes: e.target.value === '' ? null : Math.max(0, parseInt(e.target.value, 10)),
+                    })
+                  }
+                />
+                <span className="text-[10px] text-gray-400">blank = 30 min default, 0 = disabled</span>
+              </div>
+            )}
 
             <div className="pt-1">
               <button onClick={runTest}
