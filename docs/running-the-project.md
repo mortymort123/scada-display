@@ -51,6 +51,7 @@ DATABASE_URL=postgres://scada_app_user:CHANGE_ME@localhost:5432/scada_display
 NEXTAUTH_SECRET=<run: openssl rand -base64 48>
 NEXTAUTH_URL=http://localhost:3000
 ADMIN_PASSWORD=<at-least-12-chars>   # only consumed on first boot if users table is empty
+DATA_SOURCE_SECRET=<run: openssl rand -base64 32>  # AES-256-GCM key for data source credentials
 
 # Optional
 PORT=3000
@@ -177,7 +178,8 @@ Logs are written to `logs/err.log` and `logs/out.log`.
 | `PORT` | no | `3000` | HTTP listen port |
 | `NODE_ENV` | no | `development` | `development` / `production` / `test` |
 | `LOG_LEVEL` | no | `info` | `debug` / `info` / `warn` / `error` |
-| `PROCESS_DATABASE_URL` | Phase 5+ | — | Read-only process data DB (`scada_reader` role) |
+| `DATA_SOURCE_SECRET` | yes (Phase 3+) | — | Base64-encoded 32-byte AES key for encrypting data source passwords |
+| `PROCESS_DATABASE_URL` | optional | — | Legacy single process DB URL; superseded by per-data-source config in Phase 3 |
 
 ---
 

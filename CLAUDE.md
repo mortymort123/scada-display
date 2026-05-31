@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 SCADA Display Builder — a self-contained web application that lets operators view real-time industrial data (sensor values, equipment status) overlaid on P&ID diagrams. Designers upload SVG/PNG diagrams, place data tags, bind them to PostgreSQL queries, and publish displays. No external tools like Grafana are required.
 
-**Status:** Phase 1 implemented. Auth skeleton, role-enforced middleware, admin user management, Socket.io scaffold, and health endpoint are live. All files under `docs/` are design documentation; implementation lives in `src/`, `tests/`, `server.ts`, and `drizzle/`.
+**Status:** Phases 1–3 implemented. Auth, role-enforced middleware, admin user management, Socket.io, health endpoint, blank-canvas display editor (React Flow), data source admin, tag placement + DB binding, BatchDbPoller, and live tag value streaming are live. All files under `docs/` are design documentation; implementation lives in `src/`, `tests/`, `server.ts`, and `drizzle/`.
 
 ## Planned Tech Stack
 

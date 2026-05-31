@@ -8,8 +8,8 @@
 │  │  ┌─────────────────┐  ┌──────────────┐  ┌────────────┐  │   │
 │  │  │ Diagram          │  │  Tag Editor   │  │  View Mode │  │   │
 │  │  │ Canvas           │  │  (drag/drop,  │  │  (live     │  │   │
-│  │  │ (DOM-based,      │  │   config      │  │   data)    │  │   │
-│  │  │  SVG inline)     │  │   panels)     │  │            │  │   │
+│  │  │ (React Flow,     │  │   config      │  │   data)    │  │   │
+│  │  │  node-based)     │  │   panels)     │  │            │  │   │
 │  │  └─────────────────┘  └──────────────┘  └────────────┘  │   │
 │  │                         │ WebSocket (Socket.io)           │   │
 │  └─────────────────────────┼────────────────────────────────┘   │

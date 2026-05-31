@@ -33,56 +33,33 @@ AFTER INSERT ON sensor_readings
 FOR EACH ROW EXECUTE FUNCTION notify_new_reading();
 ```
 
-**Server-side DB manager:**
+**Server-side implementation (Phase 3):**
+
+Two classes handle the pipeline in `server.ts`:
+
+- `DataSourceManager` (`src/lib/data-source-manager.ts`) — holds one `pg.Pool` per data source, created lazily on first subscriber, destroyed after 5 min idle. Decrypts `password_enc` at pool creation; plaintext never leaves process memory.
+- `BatchDbPoller` (`src/lib/batch-db-poller.ts`) — groups active tags by `(dataSourceId, table, pollInterval)`. One `DISTINCT ON` query per group per cycle. Transforms applied server-side via `mathjs.evaluate()`. Results broadcast via Socket.io rooms keyed by `displayId`.
 
 ```ts
-// Simplified — manages both polling and LISTEN/NOTIFY for active displays
-class DbManager {
-  // Latest value per tag; rebuilt from first poll on server restart
-  private tagValues: Map<string, { value: any; timestamp: number; quality: string }> = new Map();
+// Simplified sketch of the pipeline wired in server.ts
+const dataSourceManager = new DataSourceManager();
+const batchDbPoller = new BatchDbPoller(dataSourceManager, io);
 
-  constructor(
-    private pool: Pool,        // scada_reader role — SELECT-only, 5s statement_timeout
-    private wsServer: WebSocketServer,
-  ) {
-    // LISTEN/NOTIFY requires a dedicated pg.Client (cannot use a pool connection)
-    this.notifyClient = new Client(process.env.PROCESS_DATABASE_URL);
-    this.notifyClient.connect();
-    this.notifyClient.query('LISTEN new_reading');
-    this.notifyClient.on('notification', this.handleNotify.bind(this));
-  }
+io.on('connection', (socket) => {
+  socket.on('subscribe', async ({ displayId }) => {
+    // ACL check, load tags+bindings, start polling, emit batch_update of cache
+    await batchDbPoller.startForDisplay(displayId, bindings);
+    socket.join(displayId);
+  });
 
-  // Called when a viewer subscribes to a display
-  startForDisplay(displayId: string, bindings: TagBinding[]) {
-    for (const binding of bindings) {
-      if (binding.pollInterval === 0) {
-        this.registerNotifyTag(binding); // Route NOTIFY payloads to this tag
-      } else {
-        this.batchPoller.addTag(binding); // Add to the appropriate poll group
-      }
-    }
-
-    // Immediately send current cached values so the viewer doesn't wait
-    const batch = this.buildBatchUpdate(bindings.map(b => b.tagId));
-    this.wsServer.sendBatchUpdate(displayId, batch);
-  }
-
-  private handleNotify(msg: Notification) {
-    const payload = JSON.parse(msg.payload);
-    const tagId = this.resolveTagFromNotify(payload);
-    if (!tagId) return;
-
-    const binding = this.getBinding(tagId);
-    let value = payload.value;
-    if (binding.transform?.expression && typeof value === 'number') {
-      value = evaluateTransform(binding.transform.expression, value);
-    }
-
-    this.tagValues.set(tagId, { value, timestamp: Date.now(), quality: 'good' });
-    this.wsServer.broadcastTagUpdate(tagId, { value, timestamp: Date.now(), quality: 'good' });
-  }
-}
+  socket.on('unsubscribe', ({ displayId }) => {
+    batchDbPoller.stopForDisplay(displayId);
+    socket.leave(displayId);
+  });
+});
 ```
+
+In-memory value cache (`Map<tagId, { value, timestamp, quality }>`) is held inside `BatchDbPoller`. On new subscriber: `batch_update` is emitted immediately with all cached values so the viewer doesn't wait for the next poll cycle.
 
 **Key design decisions:**
 

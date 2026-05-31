@@ -1,0 +1,1 @@
+ALTER TABLE "scada_app"."tag_bindings" ALTER COLUMN "query_builder" DROP NOT NULL;

@@ -38,6 +38,31 @@ But don't build this complexity upfront. Start with a single server and add laye
 
 ---
 
+## Read-Only PostgreSQL Role (`scada_reader`)
+
+The SCADA display server connects to the process database using `PROCESS_DATABASE_URL`. For production deployments, configure this connection to use a read-only role. The application already enforces `BEGIN READ ONLY` and `statement_timeout` at the session level; the `scada_reader` role adds a second layer at the database level.
+
+Run once, as a database superuser, against your process database:
+
+```sql
+CREATE ROLE scada_reader LOGIN PASSWORD 'choose-a-strong-password';
+GRANT CONNECT ON DATABASE your_process_db TO scada_reader;
+GRANT USAGE ON SCHEMA public TO scada_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO scada_reader;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO scada_reader;
+ALTER ROLE scada_reader SET statement_timeout = '5s';
+```
+
+Then set `PROCESS_DATABASE_URL` to use `scada_reader` credentials:
+
+```
+PROCESS_DATABASE_URL=postgres://scada_reader:choose-a-strong-password@host:5432/your_process_db
+```
+
+With this role, even a query that bypasses application-level validation cannot write data — the database will refuse it.
+
+---
+
 ## Tech Stack Summary
 
 | Layer | Technology | Reason |

@@ -19,27 +19,68 @@ User Management (admin only)
 Displays
   GET    /api/displays                 List all displays .................. viewer+
   POST   /api/displays                 Create a display .................. designer+
+                                        Default canvasWidth=1920, canvasHeight=1080 set on creation.
   GET    /api/displays/:slug           Get display with all tags ......... viewer+
   PUT    /api/displays/:id             Update display metadata ........... designer+
+                                        Accepts canvasWidth / canvasHeight (int, 100–10000) to resize canvas.
   DELETE /api/displays/:id             Delete display .................... admin only
   POST   /api/displays/:id/publish     Publish current draft to viewers .. designer+
   GET    /api/displays/:id/preview     Preview unpublished draft ......... designer+
+
+Canvas Elements (Phase 2 blank-canvas model)
+  GET    /api/displays/:id/elements    Get all elements + connectors ..... viewer+
+                                        Returns { elements: [...], connectors: [...] }
+  PUT    /api/displays/:id/elements    Full-replace save of canvas state . designer+
+                                        Body: { elements: [...], connectors: [...] } (max 500 each)
+                                        Runs in a transaction: delete all, re-insert.
+
+Display Uploads (Phase 2 blank-canvas model)
+  POST   /api/displays/:id/uploads     Upload image for this display ..... designer+
+                                        multipart/form-data, field "file". SVG/PNG/JPEG, max 20 MB.
+                                        SVG is sanitized (DOMPurify) at upload time; re-sanitized at serve time.
+                                        Returns { uploadId, format, width, height }
+  GET    /api/displays/:id/uploads/:uploadId  Serve the uploaded file ... viewer+
+                                        SVGs returned as text/plain (inline-safe, re-sanitized).
+                                        Raster files returned as image/png or image/jpeg.
+  DELETE /api/displays/:id/uploads/:uploadId  Delete upload + file ...... designer+
 
 Display Access Control (admin only)
   GET    /api/displays/:id/access      List access entries for a display
   POST   /api/displays/:id/access      Add access entry (all/user/group)
   DELETE /api/displays/:id/access/:entryId  Remove an access entry
 
-Tags
+Tags (Phase 3)
+  GET    /api/displays/:id/tags        List tags with bindings inlined .... viewer+
   POST   /api/displays/:id/tags        Create a tag ...................... designer+
+  PUT    /api/displays/:id/tags        Full-replace tags + bindings ....... designer+
+                                        Body: { tags: [...] } (max 500). Delete-then-insert
+                                        transaction. Any tag not in payload is deleted.
+                                        Primary save path for the grafana-style editor.
   PUT    /api/tags/:id                 Update tag (position, config) ..... designer+
   PUT    /api/tags/:id/binding         Set/update data binding ........... designer+
+                                        (Kept but no longer called by the UI — use PUT /api/displays/:id/tags)
   DELETE /api/tags/:id                 Remove a tag ...................... designer+
+  POST   /api/tags/test               Test binding with body-supplied config designer+
+                                        Body: { dataSourceId, queryBuilder, transform? }
+                                        No saved tag required — use before Save.
+                                        Returns: { value, timestamp } | { error }
+  POST   /api/tags/:id/test           Test saved tag binding ............. designer+
+                                        (Legacy — kept but no longer called by UI)
 
-Data Sources
-  GET    /api/data-sources             List reusable data sources ........ designer+
-  POST   /api/data-sources             Create a reusable data source ..... designer+
-  GET    /api/data-sources/:id/test    Test a data source ................ designer+
+Data Sources (admin only; Phase 3)
+  GET    /api/admin/data-sources              List all data sources (password excluded)
+  POST   /api/admin/data-sources              Create
+                                              Body: { name, host, port, database, schema,
+                                                      username, password, sslMode }
+  GET    /api/admin/data-sources/:id          Get one (no password)
+  PUT    /api/admin/data-sources/:id          Update — omit password to keep existing
+  DELETE /api/admin/data-sources/:id          Delete — 400 if any tag_bindings reference it
+  POST   /api/admin/data-sources/test         Test credentials before saving (admin only)
+                                              Body: { host, port, database, schema,
+                                                      username, password, sslMode }
+                                              Returns: { ok: true } | { ok: false, error: "..." }
+  POST   /api/admin/data-sources/:id/test     Test saved connection
+                                              Returns: { ok: true } | { ok: false, error: "..." }
 
 Detail Panels
   GET    /api/tags/:id/history         Sensor history .................... viewer+
@@ -54,7 +95,7 @@ Element Parameters
   PUT    /api/tags/:id/parameters/:paramId  Update parameter config ........ designer+
   DELETE /api/tags/:id/parameters/:paramId  Remove a parameter ............. designer+
 
-Diagram Upload
+Diagram Upload (DEPRECATED — use POST /api/displays/:id/uploads instead)
   POST   /api/upload/diagram           Upload diagram image .............. designer+
 
 Audit Log (admin only)

@@ -1,13 +1,14 @@
 import { drizzle, NodePgDatabase } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
-
-const { Pool } = pg;
 import * as schema from './schema';
 
-let _pool: Pool | null = null;
+const { Pool } = pg;
+type PgPool = InstanceType<typeof Pool>;
+
+let _pool: PgPool | null = null;
 let _db: NodePgDatabase<typeof schema> | null = null;
 
-export function getPool(): Pool {
+export function getPool(): PgPool {
   if (_pool) return _pool;
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error('DATABASE_URL is not set');
