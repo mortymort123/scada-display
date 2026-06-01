@@ -10,6 +10,8 @@ import { getDb } from './src/lib/db/client';
 import { bootstrapDefaultAdmin } from './src/lib/db/bootstrap';
 import { BatchDbPoller, type TagBindingRow } from './src/lib/batch-db-poller';
 import { tags as tagsTable, tagBindings, displays } from './src/lib/db/schema';
+import { buildHistoryQuery, validateIdentifier, type TimeWindow } from './src/lib/history-query';
+import { dataSourceManager } from './src/lib/data-source-manager';
 
 async function main() {
   loadEnv();
@@ -166,6 +168,98 @@ async function main() {
       if (!displayId) return;
       const poller = pollers.get(displayId);
       if (poller) void poller.pollNow();
+    });
+
+    socket.on('open_detail', async ({ tagId, window: win }: { tagId: string; window: string }) => {
+      const subscribedDisplayId = (socket.data as { subscribedDisplayId?: string }).subscribedDisplayId;
+      if (!subscribedDisplayId) {
+        socket.emit('detail_error', { tagId, error: 'not_subscribed' });
+        return;
+      }
+
+      const db = getDb();
+
+      // Verify tagId belongs to the subscribed display (authorization check)
+      const tagRows = await db
+        .select({ displayId: tagsTable.displayId })
+        .from(tagsTable)
+        .where(eq(tagsTable.id, tagId))
+        .limit(1);
+
+      const tag = tagRows[0];
+      if (!tag || tag.displayId !== subscribedDisplayId) {
+        socket.emit('detail_error', { tagId, error: 'not_found' });
+        return;
+      }
+
+      // Validate window value
+      const VALID_WINDOWS: TimeWindow[] = ['1h', '6h', '24h', '7d', '30d'];
+      if (!VALID_WINDOWS.includes(win as TimeWindow)) {
+        socket.emit('detail_error', { tagId, error: 'invalid_window' });
+        return;
+      }
+
+      // Load binding
+      const bindingRows = await db
+        .select()
+        .from(tagBindings)
+        .where(eq(tagBindings.tagId, tagId))
+        .limit(1);
+
+      const binding = bindingRows[0];
+      if (!binding?.queryBuilder) {
+        socket.emit('detail_error', { tagId, error: 'no_binding' });
+        return;
+      }
+
+      const qb = binding.queryBuilder as {
+        table: string;
+        valueColumn: string;
+        timeColumn: string;
+        filterColumn: string;
+        filterValue: string;
+      };
+
+      // Safety check identifiers before building query
+      try {
+        validateIdentifier(qb.table);
+        validateIdentifier(qb.valueColumn);
+        validateIdentifier(qb.timeColumn);
+        validateIdentifier(qb.filterColumn);
+      } catch (err) {
+        logger.error({ err, tagId }, 'invalid identifier in queryBuilder');
+        socket.emit('detail_error', { tagId, error: 'invalid_binding' });
+        return;
+      }
+
+      try {
+        const query = buildHistoryQuery({ ...qb, window: win as TimeWindow });
+        const pool = await dataSourceManager.getPool(binding.dataSourceId);
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN READ ONLY');
+          await client.query("SET LOCAL statement_timeout = '5s'");
+          const result = await client.query(query.text, query.values);
+          await client.query('ROLLBACK');
+
+          const row = result.rows[0] ?? { data: null, stats: null };
+          socket.emit('detail_history', {
+            tagId,
+            data: row.data ?? [],
+            stats: row.stats,
+          });
+        } finally {
+          client.release();
+        }
+      } catch (err) {
+        logger.error({ err, tagId }, 'history query failed');
+        socket.emit('detail_error', { tagId, error: 'query_failed' });
+      }
+    });
+
+    socket.on('close_detail', ({ tagId }: { tagId: string }) => {
+      // No-op in Phase 7. Phase 7.5 will use this to unsubscribe NOTIFY listeners.
+      logger.debug({ tagId, sid: socket.id }, 'detail panel closed');
     });
 
     socket.on('disconnect', () => {
