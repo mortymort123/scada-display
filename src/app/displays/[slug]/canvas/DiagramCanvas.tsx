@@ -22,6 +22,8 @@ import { BackgroundNode, type BackgroundNodeData } from './nodes/BackgroundNode'
 import { ShapeNode } from './nodes/ShapeNode';
 import { ImageNode } from './nodes/ImageNode';
 import { TagNode } from './nodes/TagNode';
+import { useDetailPanel } from './useDetailPanel';
+import { ElementDetailPanel } from './detail-panel/ElementDetailPanel';
 import { EditorToolbar, type ActiveTool } from './EditorToolbar';
 import { PropertyPanel } from './PropertyPanel';
 import { DisplaySettingsPanel } from './DisplaySettingsPanel';
@@ -95,6 +97,13 @@ function DiagramCanvasInner({
   const router = useRouter();
 
   const socketRef = useRef<ReturnType<typeof io> | null>(null);
+
+  const panel = useDetailPanel(socketRef);
+
+  const activeTagNode = panel.activeTagId
+    ? (nodes.find((n) => n.id === panel.activeTagId) ?? null)
+    : null;
+  const activeTagData = activeTagNode ? (activeTagNode.data as TagNodeData) : null;
   const viewerIntervalRef = useRef(viewerInterval);
   viewerIntervalRef.current = viewerInterval;
   const drawingRef = useRef<{
@@ -187,6 +196,12 @@ function DiagramCanvasInner({
 
   const onNodeClick: NodeMouseHandler = useCallback(
     (e, node) => {
+      // Viewer mode: open detail panel on tag click
+      if (!editMode && node.type === 'tag') {
+        const d = node.data as TagNodeData;
+        if (d.binding) panel.openPanel(node.id);
+        return;
+      }
       if (node.id === BACKGROUND_NODE_ID) {
         setSelectedNodeId(null);
         setSelectedEdge(null);
@@ -207,7 +222,7 @@ function DiagramCanvasInner({
         setSelectedEdge(null);
       }
     },
-    [activeTool, editMode, screenToFlowPosition, localCanvasWidth, localCanvasHeight, placeTag, setNodes, setEdges],
+    [activeTool, editMode, screenToFlowPosition, localCanvasWidth, localCanvasHeight, placeTag, setNodes, setEdges, panel],
   );
 
   const onEdgeClick: EdgeMouseHandler = useCallback(
@@ -590,6 +605,7 @@ function DiagramCanvasInner({
           </div>
         )}
       </div>
+      <ElementDetailPanel panel={panel} activeTagData={activeTagData} />
     </div>
   );
 }
