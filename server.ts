@@ -177,62 +177,62 @@ async function main() {
         return;
       }
 
-      const db = getDb();
-
-      // Verify tagId belongs to the subscribed display (authorization check)
-      const tagRows = await db
-        .select({ displayId: tagsTable.displayId })
-        .from(tagsTable)
-        .where(eq(tagsTable.id, tagId))
-        .limit(1);
-
-      const tag = tagRows[0];
-      if (!tag || tag.displayId !== subscribedDisplayId) {
-        socket.emit('detail_error', { tagId, error: 'not_found' });
-        return;
-      }
-
-      // Validate window value
-      const VALID_WINDOWS: TimeWindow[] = ['1h', '6h', '24h', '7d', '30d'];
-      if (!VALID_WINDOWS.includes(win as TimeWindow)) {
-        socket.emit('detail_error', { tagId, error: 'invalid_window' });
-        return;
-      }
-
-      // Load binding
-      const bindingRows = await db
-        .select()
-        .from(tagBindings)
-        .where(eq(tagBindings.tagId, tagId))
-        .limit(1);
-
-      const binding = bindingRows[0];
-      if (!binding?.queryBuilder) {
-        socket.emit('detail_error', { tagId, error: 'no_binding' });
-        return;
-      }
-
-      const qb = binding.queryBuilder as {
-        table: string;
-        valueColumn: string;
-        timeColumn: string;
-        filterColumn: string;
-        filterValue: string;
-      };
-
-      // Safety check identifiers before building query
       try {
-        validateIdentifier(qb.table);
-        validateIdentifier(qb.valueColumn);
-        validateIdentifier(qb.timeColumn);
-        validateIdentifier(qb.filterColumn);
-      } catch (err) {
-        logger.error({ err, tagId }, 'invalid identifier in queryBuilder');
-        socket.emit('detail_error', { tagId, error: 'invalid_binding' });
-        return;
-      }
+        const db = getDb();
 
-      try {
+        // Verify tagId belongs to the subscribed display (authorization check)
+        const tagRows = await db
+          .select({ displayId: tagsTable.displayId })
+          .from(tagsTable)
+          .where(eq(tagsTable.id, tagId))
+          .limit(1);
+
+        const tag = tagRows[0];
+        if (!tag || tag.displayId !== subscribedDisplayId) {
+          socket.emit('detail_error', { tagId, error: 'not_found' });
+          return;
+        }
+
+        // Validate window value
+        const VALID_WINDOWS: TimeWindow[] = ['1h', '6h', '24h', '7d', '30d'];
+        if (!VALID_WINDOWS.includes(win as TimeWindow)) {
+          socket.emit('detail_error', { tagId, error: 'invalid_window' });
+          return;
+        }
+
+        // Load binding
+        const bindingRows = await db
+          .select()
+          .from(tagBindings)
+          .where(eq(tagBindings.tagId, tagId))
+          .limit(1);
+
+        const binding = bindingRows[0];
+        if (!binding?.queryBuilder) {
+          socket.emit('detail_error', { tagId, error: 'no_binding' });
+          return;
+        }
+
+        const qb = binding.queryBuilder as {
+          table: string;
+          valueColumn: string;
+          timeColumn: string;
+          filterColumn: string;
+          filterValue: string;
+        };
+
+        // Safety check identifiers before building query
+        try {
+          validateIdentifier(qb.table);
+          validateIdentifier(qb.valueColumn);
+          validateIdentifier(qb.timeColumn);
+          validateIdentifier(qb.filterColumn);
+        } catch (err) {
+          logger.error({ err, tagId }, 'invalid identifier in queryBuilder');
+          socket.emit('detail_error', { tagId, error: 'invalid_binding' });
+          return;
+        }
+
         const query = buildHistoryQuery({ ...qb, window: win as TimeWindow });
         const pool = await dataSourceManager.getPool(binding.dataSourceId);
         const client = await pool.connect();
@@ -252,7 +252,7 @@ async function main() {
           client.release();
         }
       } catch (err) {
-        logger.error({ err, tagId }, 'history query failed');
+        logger.error({ err, tagId }, 'open_detail failed');
         socket.emit('detail_error', { tagId, error: 'query_failed' });
       }
     });
