@@ -21,20 +21,7 @@ export async function setup() {
     const __dirname = path.dirname(fileURLToPath(import.meta.url));
     const migrationsFolder = path.resolve(__dirname, '../drizzle');
     await migrate(db, { migrationsFolder });
-  } catch (err) {
-    // If DB is not available (e.g., running pure unit tests), log but don't fail.
-    // This allows running isolated unit tests without a full DB setup.
-    const error = err as { code?: string };
-    if (error.code === 'ECONNREFUSED') {
-      console.warn('Database not available for global setup; continuing for unit-only tests.');
-    } else {
-      throw err;
-    }
   } finally {
-    try {
-      await pool.end();
-    } catch {
-      // pool may already be ended
-    }
+    await pool.end();
   }
 }
