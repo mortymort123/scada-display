@@ -14,9 +14,19 @@ process.env.DATA_SOURCE_SECRET =
   Buffer.from('a'.repeat(32)).toString('base64');
 
 beforeAll(async () => {
-  const { pool } = await startTestDb();
-  // Ensure each fork starts with empty tables regardless of previous runs.
-  await truncateAll(pool);
+  try {
+    const { pool } = await startTestDb();
+    // Ensure each fork starts with empty tables regardless of previous runs.
+    await truncateAll(pool);
+  } catch (err) {
+    // If DB is not available, skip setup (for unit-only tests without DB).
+    const error = err as { code?: string };
+    if (error.code === 'ECONNREFUSED') {
+      console.warn('Database not available for beforeAll setup; skipping truncate.');
+    } else {
+      throw err;
+    }
+  }
 });
 
 afterEach(async () => {
@@ -25,8 +35,14 @@ afterEach(async () => {
   try {
     const { pool } = await startTestDb();
     await truncateAll(pool);
-  } catch {
-    // pool was stopped locally; next beforeEach/beforeAll will restart it
+  } catch (err) {
+    // pool was stopped locally or DB unavailable; next beforeEach/beforeAll will restart it
+    const error = err as { code?: string };
+    if (error.code === 'ECONNREFUSED') {
+      // DB is not available; skip cleanup for unit-only tests
+    } else {
+      throw err;
+    }
   }
 });
 
